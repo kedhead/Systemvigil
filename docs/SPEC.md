@@ -72,7 +72,7 @@ Kendall already runs other projects on Firebase/Google Cloud, so we build there:
 | Web | Next.js (App Router) + TypeScript, Tailwind + shadcn/ui | One app for marketing, admin, and status pages |
 | Web hosting | **Firebase App Hosting** (runs on Cloud Run, CDN in front, deploys from GitHub) | Native Next.js support, no Vercel, scales to zero ([costs](https://firebase.google.com/docs/app-hosting/costs)) |
 | Status pages | Same Next.js app, routed by host header (`acme.systemvigil.com` or custom domain), CDN-cached | Fast, survives load spikes during incidents |
-| DB | **Cloud SQL for PostgreSQL** + Drizzle ORM (recommended over Firestore, see below) | Relational fits tenants/components/incidents/uptime rollups; from ~$9/mo, 3-month free trial via Firebase SQL Connect ([pricing](https://firebase.google.com/docs/sql-connect/pricing)) |
+| DB | **Cloud Firestore** (decided Dec 14), typed with shared Zod schemas + converters | Near-free at low volume, realtime listeners for the dashboard and app, already in Kendall's Firebase setup |
 | Background jobs | Cloud Run worker + **Cloud Tasks** (notification fan-out) + **Cloud Scheduler** (check ticks, maintenance timers) | Managed, retries built in, no Redis |
 | Uptime probes | Cloud Run probe service deployed in 3+ regions (e.g. us-central1, europe-west1, asia-southeast1) | Multi-region agreement before marking a component down; same code everywhere |
 | Auth | **Firebase Auth**, upgradeable to Identity Platform | Email/password, magic link, Google sign-in, MFA; Identity Platform later adds SAML/OIDC SSO and multi-tenancy for enterprise plans |
@@ -86,26 +86,46 @@ Kendall already runs other projects on Firebase/Google Cloud, so we build there:
 
 **Independence rule:** a status page must stay up when the customer's systems are down, and ideally when ours are degraded. MVP caches status pages at the CDN so they serve stale-but-recent content if the app is down.
 
-### Firestore vs Cloud SQL
-- **Cloud SQL Postgres (recommended):** joins and aggregates (uptime %, incident history per component, subscriber filtering) are natural; costs ~$9+/mo from day one after the trial.
-- **Firestore:** near-free at low volume and realtime out of the box, but uptime rollups, reporting, and many-to-many links (incidents ↔ components ↔ subscribers) need denormalization and extra writes, and it gets harder as features grow. Realtime updates on status pages can come from short polling or SSE instead.
+### Firestore design rules (decision: Firestore over Cloud SQL)
+- **Precompute rollups.** The worker writes daily uptime docs per component (`uptimeDays/{yyyy-mm-dd}`) so the 90-day bars are one read, not thousands.
+- **Denormalize what pages read.** Each status page keeps a `summary` doc (current component statuses, open incidents) that the public page reads in one call; the worker updates it on every change.
+- **Fan-out via queries on arrays.** Subscribers store `componentIds` arrays; notification jobs query with `array-contains-any` and page through results in Cloud Tasks.
+- **Raw check results expire.** Use a TTL policy (e.g. 7 days) on raw `checkResults`; keep only rollups long-term.
+- **Security rules** enforce tenant isolation (`orgs/{orgId}/...` paths + membership checks). Admin writes go through our API with the Admin SDK.
+- **Escape hatch:** export to BigQuery (Firebase extension) for reporting if we ever need SQL-style analytics.
 
 ### Trade-offs of going all-in on Google
 - Some lock-in (Cloud Tasks, Scheduler, Firebase Auth). Kept thin behind our own interfaces so a move stays possible.
 - GCP setup is more console/IAM work than Railway, but Kendall already has the accounts and experience.
-- Firebase Auth has no built-in "organizations"; org membership and roles live in our Postgres tables.
+- Firebase Auth has no built-in "organizations"; org membership and roles live in Firestore (`orgs/{orgId}/members`).
 
-## 4. Core data model (first cut)
+## 4. Core data model (Firestore, first cut)
 
-`organization` → `status_page` → `component_group` → `component`
-`incident` (status, impact, affected components) → `incident_update`
-`maintenance` (window, components, auto start/end) → `maintenance_update`
-`monitor` (type, target, interval, regions, component) → `check_result`
-`subscriber` (email/webhook/…, components, confirmed) · `alert_rule` (user, components, severities, channels, quiet hours) · `device` (push token) · `notification` (log)
-`member` (user ↔ org, role) · `api_key` · `subscription` (Stripe)
+```
+orgs/{orgId}                      name, plan, stripeCustomerId
+  members/{uid}                   role (owner/admin/member)
+  apiKeys/{keyId}
+  pages/{pageId}                  slug, customDomain, branding
+    summary/current               denormalized current state for the public page
+    components/{componentId}      name, groupId, status, order
+      uptimeDays/{yyyy-mm-dd}     uptime %, outage minutes
+    incidents/{incidentId}        status, impact, componentIds[]
+      updates/{updateId}
+    maintenances/{id}             window, componentIds[], autoStartEnd
+      updates/{updateId}
+    subscribers/{id}              channel, target, componentIds[], confirmed
+  monitors/{monitorId}            type, target, interval, regions[], componentId
+    checkResults/{id}             TTL 7 days
+users/{uid}                       profile
+  alertRules/{ruleId}             orgId, componentIds[], severities[], channels[], quietHours
+  devices/{deviceId}              FCM token, platform
+notifications/{id}                delivery log, TTL 90 days
+```
 
-## 5. Open decisions for Kendall
-1. Database: Cloud SQL Postgres (recommended) or Firestore.
-2. Use an existing Firebase/GCP project, or a new dedicated one for System Vigil (recommended: new project, same billing account, so a paid product is isolated from other work).
-3. Email: Resend (recommended) or SendGrid / SES.
-4. Pricing anchor: plan to undercut status.io (e.g. free tier + ~$29/mo starter)? Final prices are a step 4 decision.
+## 5. Decisions
+- Dec 14: Google Cloud + Firebase stack approved, with **Firestore** as the database.
+
+Still open:
+1. New dedicated Firebase project on the existing billing account (planned default) or an existing project.
+2. Email: Resend (recommended) or SendGrid / SES.
+3. Pricing anchor: undercut status.io (e.g. free tier + ~$29/mo starter)? Final prices are a step 4 decision.
