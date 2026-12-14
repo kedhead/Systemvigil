@@ -62,31 +62,38 @@ Source: [status.io/features](https://status.io/features) and [status.io/pricing]
 ### POC definition of done
 One org can sign up, build a status page with component groups, add HTTP checks that flip component status and open incidents automatically, post incidents and maintenance by hand, and email subscribers who picked those components. Team members get email alerts by their own rules. Deployed to a test URL; we run our own status page on it.
 
-## 3. Stack (recommended)
+## 3. Stack (recommended: Google Cloud + Firebase)
+
+Kendall already runs other projects on Firebase/Google Cloud, so we build there: one billing account, existing know-how, and GCP regions make multi-region uptime probes easy. Requires the Blaze (pay-as-you-go) plan.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Repo | pnpm + Turborepo monorepo: `apps/web`, `apps/mobile`, `packages/db`, `packages/core` | Web and mobile share types, validation, and API client |
-| Web | Next.js (App Router) + TypeScript, Tailwind + shadcn/ui | One app for marketing, admin, and status pages; runs fine as a Node server off Vercel |
-| Status pages | Rendered by the same Next.js app, routed by host header (`acme.systemvigil.com` or custom domain), cached aggressively | Fast, survives load spikes during incidents |
-| DB | Postgres + Drizzle ORM | Relational fits tenants/components/incidents; Drizzle is light and typed |
-| Background jobs | pg-boss (job queue on Postgres) in a separate worker process | Checks, notification fan-out, maintenance timers without adding Redis |
-| Uptime probes | Small stateless probe workers; 1 region in POC, 3+ regions in MVP | Multi-region agreement before marking a component down |
-| Auth | Better Auth (self-hosted, free) | Email/password, magic link, orgs, TOTP/passkeys built in; no per-user fees eating margin |
-| Email | Resend for POC; keep a provider interface so we can move to Amazon SES for cost at scale | Fast setup, good deliverability, React Email templates |
-| Mobile | Expo (React Native) + Expo Router | One codebase for iOS/Android, shares code with web |
-| Push | Expo Push Service (free, 600/sec per project) behind our own interface | Can switch to direct APNs/FCM later without app changes ([docs](https://docs.expo.dev/push-notifications/faq/)) |
-| Billing | Stripe Billing + Customer Portal | Standard; handles trials, upgrades, tax |
-| Hosting | **Railway** (web, worker, Postgres) for POC/MVP | Simplest managed Postgres + services + cron; usage billing; no Vercel |
-| Custom domains | Caddy on-demand TLS (or Cloudflare for SaaS) in front of the app | Customer domains with automatic certificates, needed in M |
-| Errors/logs | Sentry | Web + mobile in one place |
+| Repo | pnpm + Turborepo monorepo: `apps/web`, `apps/mobile`, `apps/worker`, `packages/db`, `packages/core` | Web and mobile share types, validation, and API client |
+| Web | Next.js (App Router) + TypeScript, Tailwind + shadcn/ui | One app for marketing, admin, and status pages |
+| Web hosting | **Firebase App Hosting** (runs on Cloud Run, CDN in front, deploys from GitHub) | Native Next.js support, no Vercel, scales to zero ([costs](https://firebase.google.com/docs/app-hosting/costs)) |
+| Status pages | Same Next.js app, routed by host header (`acme.systemvigil.com` or custom domain), CDN-cached | Fast, survives load spikes during incidents |
+| DB | **Cloud SQL for PostgreSQL** + Drizzle ORM (recommended over Firestore, see below) | Relational fits tenants/components/incidents/uptime rollups; from ~$9/mo, 3-month free trial via Firebase SQL Connect ([pricing](https://firebase.google.com/docs/sql-connect/pricing)) |
+| Background jobs | Cloud Run worker + **Cloud Tasks** (notification fan-out) + **Cloud Scheduler** (check ticks, maintenance timers) | Managed, retries built in, no Redis |
+| Uptime probes | Cloud Run probe service deployed in 3+ regions (e.g. us-central1, europe-west1, asia-southeast1) | Multi-region agreement before marking a component down; same code everywhere |
+| Auth | **Firebase Auth**, upgradeable to Identity Platform | Email/password, magic link, Google sign-in, MFA; Identity Platform later adds SAML/OIDC SSO and multi-tenancy for enterprise plans |
+| Email | **Resend** (Firebase has no transactional email); provider interface so SES/SendGrid can swap in | Fast setup, good deliverability, React Email templates |
+| Mobile | Expo (React Native) with a dev build + `@react-native-firebase` | One codebase for iOS/Android, shares code with web |
+| Push | **Firebase Cloud Messaging** (Android directly, iOS via our APNs key in FCM) | Free, already in the Firebase project, same server SDK as everything else |
+| Billing | Stripe Billing + Customer Portal, called from our API (not the Firebase extension, which is Firestore-tied) | Standard; handles trials, upgrades, tax |
+| Custom domains | Firebase App Hosting custom domains for ours; for customer domains, a global HTTPS load balancer with Certificate Manager (or Cloudflare for SaaS) | Customer domains with automatic certificates, needed in M |
+| Secrets | Secret Manager | Built into App Hosting and Cloud Run |
+| Errors/logs | Cloud Logging + Error Reporting; Crashlytics for the app | Already in GCP, no extra vendor |
 
-**Independence rule:** a status page must stay up when the customer's systems are down, and ideally when ours are degraded. MVP adds a CDN cache in front of status pages so they serve stale-but-recent content if the app is down.
+**Independence rule:** a status page must stay up when the customer's systems are down, and ideally when ours are degraded. MVP caches status pages at the CDN so they serve stale-but-recent content if the app is down.
 
-### Alternatives considered
-- **Fly.io instead of Railway:** better for running probes in many regions, but more ops work (machines, volumes). Could host just the probes on Fly later while the app stays on Railway.
-- **Clerk instead of Better Auth:** faster setup, but per-MAU pricing and a vendor dependency in a product we sell.
-- **Supabase:** bundles DB + auth, but adds lock-in and we'd still need workers elsewhere.
+### Firestore vs Cloud SQL
+- **Cloud SQL Postgres (recommended):** joins and aggregates (uptime %, incident history per component, subscriber filtering) are natural; costs ~$9+/mo from day one after the trial.
+- **Firestore:** near-free at low volume and realtime out of the box, but uptime rollups, reporting, and many-to-many links (incidents ↔ components ↔ subscribers) need denormalization and extra writes, and it gets harder as features grow. Realtime updates on status pages can come from short polling or SSE instead.
+
+### Trade-offs of going all-in on Google
+- Some lock-in (Cloud Tasks, Scheduler, Firebase Auth). Kept thin behind our own interfaces so a move stays possible.
+- GCP setup is more console/IAM work than Railway, but Kendall already has the accounts and experience.
+- Firebase Auth has no built-in "organizations"; org membership and roles live in our Postgres tables.
 
 ## 4. Core data model (first cut)
 
@@ -98,7 +105,7 @@ One org can sign up, build a status page with component groups, add HTTP checks 
 `member` (user ↔ org, role) · `api_key` · `subscription` (Stripe)
 
 ## 5. Open decisions for Kendall
-1. Hosting: Railway (recommended) or Fly.io.
-2. Auth: Better Auth self-hosted (recommended) or Clerk.
-3. Email: Resend (recommended) or Postmark / SES.
+1. Database: Cloud SQL Postgres (recommended) or Firestore.
+2. Use an existing Firebase/GCP project, or a new dedicated one for System Vigil (recommended: new project, same billing account, so a paid product is isolated from other work).
+3. Email: Resend (recommended) or SendGrid / SES.
 4. Pricing anchor: plan to undercut status.io (e.g. free tier + ~$29/mo starter)? Final prices are a step 4 decision.
