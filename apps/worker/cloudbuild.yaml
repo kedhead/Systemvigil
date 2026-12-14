@@ -1,0 +1,6 @@
+# gcloud builds submit --config apps/worker/cloudbuild.yaml .
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "apps/worker/Dockerfile", "-t", "us-central1-docker.pkg.dev/$PROJECT_ID/systemvigil/worker:latest", "."]
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/systemvigil/worker:latest

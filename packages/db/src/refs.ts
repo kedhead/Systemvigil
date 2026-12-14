@@ -1,0 +1,27 @@
+import type { DocumentSnapshot } from "firebase-admin/firestore";
+import { firestore } from "./admin";
+
+export const refs = {
+  org: (orgId: string) => firestore().doc(`orgs/${orgId}`),
+  members: (orgId: string) => firestore().collection(`orgs/${orgId}/members`),
+  page: (orgId: string, pageId: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}`),
+  summary: (orgId: string, pageId: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}/summary/current`),
+  groups: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/groups`),
+  components: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/components`),
+  uptimeDays: (orgId: string, pageId: string, componentId: string) =>
+    firestore().collection(`orgs/${orgId}/pages/${pageId}/components/${componentId}/uptimeDays`),
+  incidents: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/incidents`),
+  maintenances: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/maintenances`),
+  subscribers: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/subscribers`),
+  monitors: (orgId: string) => firestore().collection(`orgs/${orgId}/monitors`),
+  checkResults: (orgId: string, monitorId: string) => firestore().collection(`orgs/${orgId}/monitors/${monitorId}/checkResults`),
+  user: (uid: string) => firestore().doc(`users/${uid}`),
+  alertRules: (uid: string) => firestore().collection(`users/${uid}/alertRules`),
+  slug: (slug: string) => firestore().doc(`slugs/${slug}`),
+  notifications: () => firestore().collection("notifications"),
+};
+
+/** Attach the doc id to its data. */
+export function withId<T>(snap: DocumentSnapshot): T {
+  return { id: snap.id, ...(snap.data() as object) } as T;
+}

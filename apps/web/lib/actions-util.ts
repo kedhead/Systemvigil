@@ -1,0 +1,20 @@
+import type { ActionResult } from "@/components/action-form";
+import { z } from "zod";
+
+/** Run a server action body and turn thrown errors into form messages. */
+export async function attempt(fn: () => Promise<string | void>): Promise<ActionResult> {
+  try {
+    const ok = await fn();
+    return { ok: ok || undefined };
+  } catch (e) {
+    // Let Next.js redirects/notFound propagate.
+    if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_")) throw e;
+    if (e instanceof z.ZodError) return { error: e.issues.map((i) => `${i.path.join(".") || "Input"}: ${i.message}`).join(" · ") };
+    return { error: e instanceof Error ? e.message : "Something went wrong" };
+  }
+}
+
+export const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+export const bool = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
+export const list = (fd: FormData, k: string) => fd.getAll(k).map(String).filter(Boolean);
+export const num = (fd: FormData, k: string) => Number(fd.get(k));

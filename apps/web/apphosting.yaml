@@ -1,0 +1,19 @@
+# Firebase App Hosting config. Backend root directory: apps/web
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  - variable: APP_URL
+    value: https://REPLACE_WITH_APP_HOSTING_URL
+    availability: [BUILD, RUNTIME]
+  - variable: EMAIL_FROM
+    value: "System Vigil <alerts@REPLACE_WITH_VERIFIED_DOMAIN>"
+    availability: [RUNTIME]
+  # Uncomment once the secret exists: firebase apphosting:secrets:set resend-api-key
+  # - variable: RESEND_API_KEY
+  #   secret: resend-api-key
+  #   availability: [RUNTIME]
