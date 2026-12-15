@@ -15,6 +15,7 @@ export default async function MaintenancePage({ params }: { params: Promise<{ sl
   const snap = await refs.maintenances(orgId, pageId).doc(id).get();
   if (!snap.exists) notFound();
   const m = withId<Maintenance>(snap);
+  if (m.internal) notFound();
   const names = summary.components.filter((c) => m.componentIds.includes(c.id)).map((c) => c.name);
   return (
     <article>
@@ -24,7 +25,7 @@ export default async function MaintenancePage({ params }: { params: Promise<{ sl
         {m.status.replace("_", " ")} · {fmtDateTime(m.scheduledStart)} → {fmtDateTime(m.scheduledEnd)}{names.length ? ` · affects ${names.join(", ")}` : ""}
       </p>
       <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 dark:[&_p]:text-slate-300">
-        <Timeline updates={m.updates} labels={LABELS} />
+        <Timeline updates={m.updates} labels={LABELS} slug={slug} />
       </div>
     </article>
   );

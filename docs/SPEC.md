@@ -103,17 +103,18 @@ Kendall already runs other projects on Firebase/Google Cloud, so we build there:
 
 ```
 orgs/{orgId}                      name, plan, stripeCustomerId
-  members/{uid}                   role (owner/admin/member)
+  members/{uid}                   role (owner/admin/member), mutedTeamIds[]
+  teams/{teamId}                  name, memberUids[], emails[], componentIds[], groupIds[], impacts[], events[], quietHours
   apiKeys/{keyId}
   pages/{pageId}                  slug, customDomain, branding
     summary/current               denormalized current state for the public page
     components/{componentId}      name, groupId, status, order
       uptimeDays/{yyyy-mm-dd}     uptime %, outage minutes
-    incidents/{incidentId}        status, impact, componentIds[]
+    incidents/{incidentId}        status, impact, componentIds[], internal, updates[].audience
       updates/{updateId}
-    maintenances/{id}             window, componentIds[], autoStartEnd
+    maintenances/{id}             window, componentIds[], autoStartEnd, internal, audience
       updates/{updateId}
-    subscribers/{id}              channel, target, componentIds[], confirmed
+    subscribers/{id}              channel, target, componentIds[], groupIds[], confirmed
   monitors/{monitorId}            type, target, interval, regions[], componentId
     checkResults/{id}             TTL 7 days
 users/{uid}                       profile

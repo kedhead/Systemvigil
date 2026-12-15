@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Attachment, RichDoc } from "./rich";
 
 // ---------- Enums ----------
 
@@ -68,6 +69,8 @@ export interface Member {
   uid: string;
   email: string;
   role: Role;
+  /** Teams this member has muted for themselves without leaving them. */
+  mutedTeamIds?: string[];
   createdAt: number;
 }
 
@@ -116,12 +119,28 @@ export interface Component {
   createdAt: number;
 }
 
+/** Who an update was sent to. Stored on each update for the history. */
+export interface AudienceRecord {
+  subscribers: boolean;
+  /** "auto" = teams matched by scope and filters; otherwise the picked team ids. */
+  teams: "auto" | string[];
+  /** Filled in after sending: names of the teams that were actually notified. */
+  notifiedTeams?: string[];
+  recipientCount?: number;
+}
+
 export interface IncidentUpdate {
   id: string;
   status: IncidentStatus;
   message: string;
   createdAt: number;
   createdBy?: string;
+  /** Absent when the update was posted without notifying anyone. */
+  audience?: AudienceRecord | null;
+  /** Rich text (editor JSON). `message` holds the plain-text version. Absent on old updates. */
+  body?: RichDoc | null;
+  /** Files attached to this update (inline images are listed too). */
+  attachments?: Attachment[];
 }
 
 export interface Incident {
@@ -133,6 +152,8 @@ export interface Incident {
   /** Component status applied while the incident is open. */
   componentStatus: ComponentStatus;
   autoCreatedByMonitorId?: string | null;
+  /** Internal-only: hidden from the public page and subscribers; teams only. */
+  internal?: boolean;
   createdAt: number;
   updatedAt: number;
   resolvedAt?: number | null;
@@ -149,6 +170,10 @@ export interface Maintenance {
   scheduledStart: number;
   scheduledEnd: number;
   autoStartEnd: boolean;
+  /** Internal-only: hidden from the public page and subscribers; teams only. */
+  internal?: boolean;
+  /** Who hears about start and end. null = notifications were turned off. Absent on old docs = default. */
+  audience?: Audience | null;
   createdAt: number;
   updatedAt: number;
   updates: IncidentUpdate[];
@@ -158,8 +183,10 @@ export interface Subscriber {
   id: string;
   channel: "email";
   target: string;
-  /** Empty = all components. */
+  /** Empty (and no groupIds) = all components. */
   componentIds: string[];
+  /** Whole component groups, so new components in a group are covered too. */
+  groupIds?: string[];
   confirmed: boolean;
   token: string;
   createdAt: number;
@@ -222,6 +249,52 @@ export interface AlertRule {
   createdAt: number;
 }
 
+/**
+ * A team or mailing list inside one org (Sysadmins, Finance, "Payroll system").
+ * A team scoped to one component is that component's email list.
+ */
+export interface Team {
+  id: string;
+  name: string;
+  description?: string;
+  /** System Vigil users on the team. */
+  memberUids: string[];
+  /** Extra addresses with no login: distribution lists, managers, vendors. */
+  emails: string[];
+  /** Scope. Both empty = every component. */
+  componentIds: string[];
+  groupIds: string[];
+  impacts: IncidentImpact[];
+  events: EventKind[];
+  quietHours: QuietHours;
+  criticalBypassesQuietHours: boolean;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A saved starting point for an incident or maintenance post. */
+export interface Template {
+  id: string;
+  kind: "incident" | "maintenance";
+  name: string;
+  title: string;
+  body: RichDoc;
+  status?: IncidentStatus;
+  impact?: IncidentImpact;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Stored at orgs/{orgId}/attachments/{id}; the file lives in Cloud Storage at `path`. */
+export interface AttachmentDoc extends Attachment {
+  path: string;
+  createdBy: string;
+  createdAt: number;
+  /** Set once the file is posted with an update. Public unless the item is internal. */
+  ref?: { kind: "incident" | "maintenance"; id: string; internal: boolean } | null;
+}
+
 /** Denormalized public view of a page: the public page is one doc read. */
 export interface PageSummary {
   page: Pick<Page, "id" | "name" | "slug" | "homepageUrl" | "branding">;
@@ -267,6 +340,7 @@ export const incidentInputSchema = z.object({
   componentIds: z.array(z.string()),
   componentStatus: z.enum(COMPONENT_STATUSES),
   notify: z.boolean(),
+  internal: z.boolean().default(false),
 });
 
 export const maintenanceInputSchema = z
@@ -278,6 +352,7 @@ export const maintenanceInputSchema = z
     scheduledEnd: z.number(),
     autoStartEnd: z.boolean(),
     notify: z.boolean(),
+    internal: z.boolean().default(false),
   })
   .refine((v) => v.scheduledEnd > v.scheduledStart, { message: "End must be after start", path: ["scheduledEnd"] });
 
@@ -315,4 +390,55 @@ export const alertRuleInputSchema = z.object({
 export const subscribeSchema = z.object({
   email: z.email(),
   componentIds: z.array(z.string()),
+  groupIds: z.array(z.string()).default([]),
 });
+
+const quietHoursSchema = z.object({
+  enabled: z.boolean(),
+  startHour: z.number().int().min(0).max(23),
+  endHour: z.number().int().min(0).max(23),
+  tz: z.string().min(1),
+});
+
+export const teamInputSchema = z.object({
+  name: z.string().min(1).max(80),
+  description: z.string().max(280).optional(),
+  memberUids: z.array(z.string()),
+  emails: z.array(z.email("Each extra address must be a valid email")).max(500),
+  componentIds: z.array(z.string()),
+  groupIds: z.array(z.string()),
+  impacts: z.array(z.enum(INCIDENT_IMPACTS)).min(1, "Pick at least one impact"),
+  events: z.array(z.enum(EVENT_KINDS)).min(1, "Pick at least one event"),
+  quietHours: quietHoursSchema,
+  criticalBypassesQuietHours: z.boolean(),
+});
+
+export const audienceSchema = z.object({
+  subscribers: z.boolean(),
+  teams: z.union([z.literal("auto"), z.array(z.string())]),
+});
+export type Audience = z.infer<typeof audienceSchema>;
+
+/**
+ * Pull unique, lower-cased addresses out of pasted text or a CSV. Tokens with
+ * no "@" (names, headers, other columns) are skipped; ones with "@" that
+ * aren't valid are reported.
+ */
+export function parseEmailList(raw: string): { emails: string[]; invalid: string[] } {
+  const seen = new Set<string>();
+  const emails: string[] = [];
+  const invalid: string[] = [];
+  for (const tok of raw.split(/[\s,;]+/)) {
+    const t = tok.trim().replace(/^["'<]+|["'>]+$/g, "").toLowerCase();
+    if (!t.includes("@")) continue;
+    if (!z.email().safeParse(t).success) {
+      invalid.push(t);
+      continue;
+    }
+    if (!seen.has(t)) {
+      seen.add(t);
+      emails.push(t);
+    }
+  }
+  return { emails, invalid };
+}

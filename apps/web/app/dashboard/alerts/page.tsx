@@ -1,37 +1,13 @@
-import { EVENT_KINDS, INCIDENT_IMPACTS, type AlertRule, type Component, type ComponentGroup } from "@systemvigil/core";
+import type { AlertRule, Component, ComponentGroup } from "@systemvigil/core";
 import { requireSession } from "@/lib/session";
 import { loadAlertRules, loadComponents } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
 import { ComponentPicker } from "@/components/component-picker";
-import { TzInput } from "@/components/tz-input";
+import { Chips, EVENT_LABEL, EventChips, hourLabel, ImpactChips, QuietHoursFields } from "@/components/alert-fields";
 import { deleteRule, saveRule, toggleRule } from "./actions";
 
 export const metadata = { title: "My alerts" };
-
-const EVENT_LABEL: Record<string, string> = {
-  "incident.created": "Incident opened",
-  "incident.updated": "Incident updated",
-  "incident.resolved": "Incident resolved",
-  "maintenance.scheduled": "Maintenance scheduled",
-  "maintenance.started": "Maintenance started",
-  "maintenance.completed": "Maintenance completed",
-};
-const hours = Array.from({ length: 24 }, (_, h) => h);
-const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? "am" : "pm"}`;
-
-function Chips({ name, options, selected, labels }: { name: string; options: readonly string[]; selected: string[]; labels?: Record<string, string> }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {options.map((o) => (
-        <label key={o} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-sm has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-50 has-[:checked]:text-indigo-700">
-          <input type="checkbox" name={name} value={o} defaultChecked={selected.includes(o)} className="sr-only" />
-          {labels?.[o] ?? o}
-        </label>
-      ))}
-    </div>
-  );
-}
 
 function RuleForm({ rule, groups, components }: { rule?: AlertRule; groups: ComponentGroup[]; components: Component[] }) {
   return (
@@ -47,25 +23,17 @@ function RuleForm({ rule, groups, components }: { rule?: AlertRule; groups: Comp
       </div>
       <div>
         <span className="label">Incident impact</span>
-        <Chips name="impacts" options={INCIDENT_IMPACTS} selected={rule?.impacts ?? ["major", "critical"]} />
+        <ImpactChips selected={rule?.impacts ?? ["major", "critical"]} />
       </div>
       <div>
         <span className="label">Events</span>
-        <Chips name="events" options={EVENT_KINDS} selected={rule?.events ?? ["incident.created", "incident.resolved"]} labels={EVENT_LABEL} />
+        <EventChips selected={rule?.events ?? ["incident.created", "incident.resolved"]} />
       </div>
       <div>
         <span className="label">Send to</span>
         <Chips name="channels" options={["email", "push"]} selected={rule?.channels ?? ["email"]} labels={{ email: "Email", push: "Push (mobile app, coming soon)" }} />
       </div>
-      <fieldset className="rounded-xl bg-slate-50 p-4">
-        <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" name="quietEnabled" defaultChecked={rule?.quietHours.enabled} className="accent-indigo-600" /> Quiet hours</label>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <label className="text-xs text-slate-600">From<select name="quietStart" defaultValue={rule?.quietHours.startHour ?? 22} className="input mt-1">{hours.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select></label>
-          <label className="text-xs text-slate-600">Until<select name="quietEnd" defaultValue={rule?.quietHours.endHour ?? 7} className="input mt-1">{hours.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select></label>
-          <label className="text-xs text-slate-600">Time zone<div className="mt-1"><TzInput value={rule?.quietHours.tz} /></div></label>
-        </div>
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="criticalBypass" defaultChecked={rule?.criticalBypassesQuietHours ?? true} className="accent-indigo-600" /> Critical incidents still come through</label>
-      </fieldset>
+      <QuietHoursFields quiet={rule?.quietHours} criticalBypass={rule?.criticalBypassesQuietHours} />
       <SubmitButton>{rule ? "Save rule" : "Add rule"}</SubmitButton>
     </ActionForm>
   );

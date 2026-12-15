@@ -1,10 +1,12 @@
-import { COMPONENT_STATUSES, STATUS_LABELS, type Component, type ComponentGroup } from "@systemvigil/core";
+import Link from "next/link";
+import { COMPONENT_STATUSES, STATUS_LABELS, scopeMatches, teamComponentIds, type Component, type ComponentGroup } from "@systemvigil/core";
 import { requireSession } from "@/lib/session";
-import { loadComponents } from "@/lib/data";
+import { loadComponents, loadSubscribers, loadTeams } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
 import { AutoSubmitSelect } from "@/components/auto-submit";
 import { StatusDot } from "@/components/status";
+import { createListForComponent } from "../teams/actions";
 import { addComponent, addGroup, deleteComponent, deleteGroup, move, setComponentStatus, updateComponent } from "./actions";
 
 export const metadata = { title: "Components" };
@@ -33,7 +35,29 @@ function GroupSelect({ groups, value }: { groups: ComponentGroup[]; value?: stri
   );
 }
 
-function Row({ c, groups }: { c: Component; groups: ComponentGroup[] }) {
+type Reach = { teams: Array<{ id: string; name: string; enabled: boolean }>; subscribers: number };
+
+function WhoGetsNotified({ c, reach, editor }: { c: Component; reach: Reach; editor: boolean }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-5 text-xs text-slate-500">
+      <span>Notifies:</span>
+      <span>{reach.subscribers} subscriber{reach.subscribers === 1 ? "" : "s"}</span>
+      {reach.teams.map((t) => (
+        <Link key={t.id} href={`/dashboard/teams?open=${t.id}#team-${t.id}`} className={`rounded-full bg-slate-100 px-2 py-0.5 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 ${t.enabled ? "" : "line-through opacity-60"}`}>
+          {t.name}
+        </Link>
+      ))}
+      {editor && (
+        <form action={createListForComponent}>
+          <input type="hidden" name="componentId" value={c.id} />
+          <button className="text-indigo-600 hover:underline">+ Email list for {c.name}</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Row({ c, groups, reach, editor }: { c: Component; groups: ComponentGroup[]; reach: Reach; editor: boolean }) {
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -50,6 +74,7 @@ function Row({ c, groups }: { c: Component; groups: ComponentGroup[] }) {
         </form>
         <MoveButtons id={c.id} kind="component" />
       </div>
+      <WhoGetsNotified c={c} reach={reach} editor={editor} />
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-xs text-slate-500 hover:text-slate-800">Edit</summary>
         <div className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
@@ -72,7 +97,15 @@ function Row({ c, groups }: { c: Component; groups: ComponentGroup[] }) {
 
 export default async function Page() {
   const s = await requireSession();
-  const { groups, components } = await loadComponents(s);
+  const [{ groups, components }, teams, subs] = await Promise.all([loadComponents(s), loadTeams(s), loadSubscribers(s)]);
+  const groupOf = new Map(components.map((c) => [c.id, c.groupId ?? null]));
+  const confirmed = subs.filter((x) => x.confirmed);
+  const scopes = teams.map((t) => ({ t, ids: teamComponentIds(t, groupOf) }));
+  const reachOf = (c: Component): Reach => ({
+    teams: scopes.filter(({ ids }) => ids === null || ids.has(c.id)).map(({ t }) => ({ id: t.id, name: t.name, enabled: t.enabled })),
+    subscribers: confirmed.filter((x) => scopeMatches(x, [c.id], groupOf)).length,
+  });
+  const editor = s.role !== "member";
   const ungrouped = components.filter((c) => !c.groupId || !groups.some((g) => g.id === c.groupId));
   return (
     <>
@@ -81,7 +114,7 @@ export default async function Page() {
         <div className="space-y-5">
           {ungrouped.length > 0 && (
             <section className="card overflow-hidden">
-              <ul className="divide-y divide-slate-100">{ungrouped.map((c) => <Row key={c.id} c={c} groups={groups} />)}</ul>
+              <ul className="divide-y divide-slate-100">{ungrouped.map((c) => <Row key={c.id} c={c} groups={groups} reach={reachOf(c)} editor={editor} />)}</ul>
             </section>
           )}
           {groups.map((g) => {
@@ -97,7 +130,7 @@ export default async function Page() {
                   </form>
                 </header>
                 {items.length ? (
-                  <ul className="divide-y divide-slate-100">{items.map((c) => <Row key={c.id} c={c} groups={groups} />)}</ul>
+                  <ul className="divide-y divide-slate-100">{items.map((c) => <Row key={c.id} c={c} groups={groups} reach={reachOf(c)} editor={editor} />)}</ul>
                 ) : (
                   <p className="px-4 py-4 text-sm text-slate-500">No components in this group yet.</p>
                 )}

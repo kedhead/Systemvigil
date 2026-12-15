@@ -99,7 +99,7 @@ export async function changeSlug(orgId: string, pageId: string, newSlug: string)
 const token = () => randomBytes(24).toString("hex");
 
 /** Double opt-in: preferences only take effect once the email link is clicked. */
-export async function requestSubscription(orgId: string, pageId: string, email: string, componentIds: string[], now = Date.now()) {
+export async function requestSubscription(orgId: string, pageId: string, email: string, componentIds: string[], now = Date.now(), groupIds: string[] = []) {
   const target = email.trim().toLowerCase();
   const col = refs.subscribers(orgId, pageId);
   const existing = await col.where("target", "==", target).limit(1).get();
@@ -109,11 +109,11 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
     const ref = col.doc();
     id = ref.id;
     await ref.set({
-      channel: "email", target, componentIds: [], pendingComponentIds: componentIds, confirmed: false, token: t, createdAt: now, confirmedAt: null,
+      channel: "email", target, componentIds: [], groupIds: [], pendingComponentIds: componentIds, pendingGroupIds: groupIds, confirmed: false, token: t, createdAt: now, confirmedAt: null,
     });
   } else {
     id = existing.docs[0]!.id;
-    await existing.docs[0]!.ref.update({ pendingComponentIds: componentIds, token: t });
+    await existing.docs[0]!.ref.update({ pendingComponentIds: componentIds, pendingGroupIds: groupIds, token: t });
   }
   const page = withId<Page>(await refs.page(orgId, pageId).get());
   const url = appUrl(`/s/${page.slug}/confirm?id=${id}&t=${t}`);
@@ -123,7 +123,9 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
     heading: "Confirm your subscription",
     paragraphs: [
       `Confirm that you want email updates from the ${page.name} status page.`,
-      componentIds.length ? `You chose ${componentIds.length} component(s).` : "You'll get updates for all components.",
+      componentIds.length || groupIds.length
+        ? `You chose ${[componentIds.length && `${componentIds.length} component(s)`, groupIds.length && `${groupIds.length} group(s)`].filter(Boolean).join(" and ")}.`
+        : "You'll get updates for all components.",
     ],
     cta: { label: "Confirm subscription", url },
     footer: "If you didn't ask for this, ignore this email.",
@@ -135,9 +137,13 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
 export async function confirmSubscription(orgId: string, pageId: string, id: string, t: string, now = Date.now()) {
   const ref = refs.subscribers(orgId, pageId).doc(id);
   const snap = await ref.get();
-  const sub = snap.data() as (Subscriber & { pendingComponentIds?: string[] }) | undefined;
+  const sub = snap.data() as (Subscriber & { pendingComponentIds?: string[] | null; pendingGroupIds?: string[] | null }) | undefined;
   if (!sub || sub.token !== t) return false;
-  await ref.update({ confirmed: true, confirmedAt: now, componentIds: sub.pendingComponentIds ?? sub.componentIds, pendingComponentIds: null });
+  await ref.update({
+    confirmed: true, confirmedAt: now,
+    componentIds: sub.pendingComponentIds ?? sub.componentIds, groupIds: sub.pendingGroupIds ?? sub.groupIds ?? [],
+    pendingComponentIds: null, pendingGroupIds: null,
+  });
   return true;
 }
 
@@ -147,4 +153,47 @@ export async function unsubscribe(orgId: string, pageId: string, id: string, t: 
   if (!snap.exists || (snap.data() as Subscriber).token !== t) return false;
   await ref.delete();
   return true;
+}
+
+/**
+ * Admin bulk import. With `skipConfirmation` the addresses are subscribed
+ * straight away (the admin vouches for consent); otherwise each one gets the
+ * normal double opt-in email. Existing subscribers get their scope replaced.
+ */
+export async function importSubscribers(
+  orgId: string,
+  pageId: string,
+  emails: string[],
+  scope: { componentIds: string[]; groupIds: string[] },
+  skipConfirmation: boolean,
+  now = Date.now(),
+) {
+  const col = refs.subscribers(orgId, pageId);
+  let added = 0;
+  let updated = 0;
+  if (!skipConfirmation) {
+    for (const email of emails) await requestSubscription(orgId, pageId, email, scope.componentIds, now, scope.groupIds);
+    return { added: emails.length, updated: 0, confirmationSent: true };
+  }
+  // Firestore "in" queries take 30 values at a time.
+  const existing = new Map<string, string>();
+  for (let i = 0; i < emails.length; i += 30) {
+    const snap = await col.where("target", "in", emails.slice(i, i + 30)).get();
+    for (const d of snap.docs) existing.set((d.data() as Subscriber).target, d.id);
+  }
+  for (let i = 0; i < emails.length; i += 400) {
+    const batch = firestore().batch();
+    for (const email of emails.slice(i, i + 400)) {
+      const id = existing.get(email);
+      if (id) {
+        batch.update(col.doc(id), { ...scope, confirmed: true, confirmedAt: now, pendingComponentIds: null, pendingGroupIds: null });
+        updated++;
+      } else {
+        batch.set(col.doc(), { channel: "email", target: email, ...scope, confirmed: true, token: token(), createdAt: now, confirmedAt: now, importedAt: now });
+        added++;
+      }
+    }
+    await batch.commit();
+  }
+  return { added, updated, confirmationSent: false };
 }

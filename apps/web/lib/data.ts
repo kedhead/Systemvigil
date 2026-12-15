@@ -1,6 +1,6 @@
 import "server-only";
-import { refs, withId } from "@systemvigil/db";
-import type { AlertRule, Component, ComponentGroup, Incident, Maintenance, Monitor, Page, Subscriber } from "@systemvigil/core";
+import { listTeams, refs, withId } from "@systemvigil/db";
+import { teamComponentIds, type AlertRule, type Component, type ComponentGroup, type Incident, type Maintenance, type Member, type Monitor, type Page, type Subscriber, type Team } from "@systemvigil/core";
 import type { Session } from "@systemvigil/db";
 
 export async function loadPage(s: Session) {
@@ -32,4 +32,20 @@ export async function loadSubscribers(s: Session) {
 export async function loadAlertRules(s: Session) {
   const snap = await refs.alertRules(s.uid).where("orgId", "==", s.orgId).get();
   return snap.docs.map((d) => withId<AlertRule>(d)).sort((a, b) => a.createdAt - b.createdAt);
+}
+export async function loadTeams(s: Session) {
+  return listTeams(s.orgId);
+}
+export async function loadMembers(s: Session) {
+  const snap = await refs.members(s.orgId).get();
+  return snap.docs.map((d) => ({ ...(d.data() as Member), uid: d.id }));
+}
+
+/** Teams in the shape the AudiencePicker wants. */
+export function audienceTeams(teams: Team[], components: Component[]) {
+  const groupOf = new Map(components.map((c) => [c.id, c.groupId ?? null]));
+  return teams.map((t) => {
+    const scope = teamComponentIds(t, groupOf);
+    return { id: t.id, name: t.name, scope: scope ? [...scope] : null, enabled: t.enabled, recipients: t.memberUids.length + t.emails.length };
+  });
 }

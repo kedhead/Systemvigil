@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import {
   STATUS_SEVERITY,
+  type Audience,
+  type AudienceRecord,
   type ComponentStatus,
   type Incident,
   type IncidentImpact,
   type IncidentStatus,
   type IncidentUpdate,
   type Maintenance,
+  type RichDoc,
 } from "@systemvigil/core";
+import { claimAttachments } from "./attachments";
 import { firestore } from "./admin";
-import { notify } from "./notify";
+import { audienceRecord, DEFAULT_AUDIENCE, notify } from "./notify";
 import { refs, withId } from "./refs";
 import { rebuildSummary } from "./summary";
 
@@ -31,8 +35,9 @@ export async function recomputeComponentStatuses(orgId: string, pageId: string, 
     refs.incidents(orgId, pageId).where("status", "!=", "resolved").get(),
     refs.maintenances(orgId, pageId).where("status", "==", "in_progress").get(),
   ]);
-  const incidents = inc.docs.map((d) => withId<Incident>(d));
-  const maints = maint.docs.map((d) => withId<Maintenance>(d));
+  // Internal-only items never change what the public sees.
+  const incidents = inc.docs.map((d) => withId<Incident>(d)).filter((i) => !i.internal);
+  const maints = maint.docs.map((d) => withId<Maintenance>(d)).filter((m) => !m.internal);
   const batch = firestore().batch();
   for (const cid of componentIds) {
     let status: ComponentStatus = "operational";
@@ -43,6 +48,15 @@ export async function recomputeComponentStatuses(orgId: string, pageId: string, 
     batch.update(refs.components(orgId, pageId).doc(cid), { status });
   }
   await batch.commit();
+}
+
+/** After sending, record who was actually told on the stored update. */
+export async function recordAudience(ref: DocumentReference, updateId: string, record: AudienceRecord) {
+  await firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const updates = (snap.data()?.updates ?? []) as IncidentUpdate[];
+    tx.update(ref, { updates: updates.map((u) => (u.id === updateId ? { ...u, audience: record } : u)) });
+  });
 }
 
 async function setComponentStatus(orgId: string, pageId: string, componentIds: string[], status: ComponentStatus) {
@@ -60,13 +74,23 @@ export interface CreateIncidentInput {
   componentIds: string[];
   componentStatus: ComponentStatus;
   notify: boolean;
+  audience?: Audience;
+  internal?: boolean;
+  /** Rich text; `message` must be its plain-text version. */
+  body?: RichDoc | null;
+  attachmentIds?: string[];
   createdBy?: string;
   autoCreatedByMonitorId?: string | null;
 }
 
 export async function createIncident(orgId: string, pageId: string, input: CreateIncidentInput, now = Date.now()) {
   const ref = refs.incidents(orgId, pageId).doc();
-  const update: IncidentUpdate = { id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy };
+  const internal = !!input.internal;
+  const attachments = await claimAttachments(orgId, input.attachmentIds ?? [], { kind: "incident", id: ref.id, internal });
+  const update: IncidentUpdate = {
+    id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy,
+    ...(input.body ? { body: input.body } : {}), ...(attachments.length ? { attachments } : {}),
+  };
   const resolved = input.status === "resolved";
   const incident: Omit<Incident, "id"> = {
     title: input.title,
@@ -75,26 +99,33 @@ export async function createIncident(orgId: string, pageId: string, input: Creat
     componentIds: input.componentIds,
     componentStatus: input.componentStatus,
     autoCreatedByMonitorId: input.autoCreatedByMonitorId ?? null,
+    internal,
     createdAt: now,
     updatedAt: now,
     resolvedAt: resolved ? now : null,
     updates: [update],
   };
   await ref.set(incident);
-  if (resolved) await recomputeComponentStatuses(orgId, pageId, input.componentIds);
+  if (resolved || internal) await recomputeComponentStatuses(orgId, pageId, input.componentIds);
   else await setComponentStatus(orgId, pageId, input.componentIds, input.componentStatus);
   await rebuildSummary(orgId, pageId, now);
   if (input.notify) {
-    await notify(orgId, pageId, {
+    const result = await notify(orgId, pageId, {
       kind: resolved ? "incident.resolved" : "incident.created",
       impact: input.impact,
       componentIds: input.componentIds,
       title: input.title,
       message: input.message,
+      body: input.body,
+      attachments,
       badge: INCIDENT_STATUS_LABEL[input.status],
       path: `/incidents/${ref.id}`,
       refId: ref.id,
+      audience: input.audience ?? DEFAULT_AUDIENCE,
+      internal,
+      dashboardPath: `/dashboard/incidents/${ref.id}`,
     }, now);
+    await recordAudience(ref, update.id, audienceRecord(result));
   }
   return ref.id;
 }
@@ -105,6 +136,9 @@ export interface IncidentUpdateInput {
   impact?: IncidentImpact;
   componentStatus?: ComponentStatus;
   notify: boolean;
+  audience?: Audience;
+  body?: RichDoc | null;
+  attachmentIds?: string[];
   createdBy?: string;
 }
 
@@ -113,7 +147,11 @@ export async function addIncidentUpdate(orgId: string, pageId: string, incidentI
   const snap = await ref.get();
   if (!snap.exists) throw new Error("Incident not found");
   const incident = withId<Incident>(snap);
-  const update: IncidentUpdate = { id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy };
+  const attachments = await claimAttachments(orgId, input.attachmentIds ?? [], { kind: "incident", id: incidentId, internal: !!incident.internal });
+  const update: IncidentUpdate = {
+    id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy,
+    ...(input.body ? { body: input.body } : {}), ...(attachments.length ? { attachments } : {}),
+  };
   const resolved = input.status === "resolved";
   const impact = input.impact ?? incident.impact;
   const componentStatus = input.componentStatus ?? incident.componentStatus;
@@ -125,20 +163,26 @@ export async function addIncidentUpdate(orgId: string, pageId: string, incidentI
     resolvedAt: resolved ? now : null,
     updates: FieldValue.arrayUnion(update),
   });
-  if (resolved) await recomputeComponentStatuses(orgId, pageId, incident.componentIds);
+  if (resolved || incident.internal) await recomputeComponentStatuses(orgId, pageId, incident.componentIds);
   else await setComponentStatus(orgId, pageId, incident.componentIds, componentStatus);
   await rebuildSummary(orgId, pageId, now);
   if (input.notify) {
-    await notify(orgId, pageId, {
+    const result = await notify(orgId, pageId, {
       kind: resolved ? "incident.resolved" : "incident.updated",
       impact,
       componentIds: incident.componentIds,
       title: incident.title,
       message: input.message,
+      body: input.body,
+      attachments,
       badge: INCIDENT_STATUS_LABEL[input.status],
       path: `/incidents/${incidentId}`,
       refId: incidentId,
+      audience: input.audience ?? DEFAULT_AUDIENCE,
+      internal: !!incident.internal,
+      dashboardPath: `/dashboard/incidents/${incidentId}`,
     }, now);
+    await recordAudience(ref, update.id, audienceRecord(result));
   }
 }
 

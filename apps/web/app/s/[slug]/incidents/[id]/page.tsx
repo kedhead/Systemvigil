@@ -14,6 +14,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ slug:
   const snap = await refs.incidents(orgId, pageId).doc(id).get();
   if (!snap.exists) notFound();
   const i = withId<Incident>(snap);
+  if (i.internal) notFound();
   const names = summary.components.filter((c) => i.componentIds.includes(c.id)).map((c) => c.name);
   return (
     <article>
@@ -24,7 +25,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ slug:
         {names.length ? ` · affects ${names.join(", ")}` : ""}
       </p>
       <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 [&_li>span]:ring-white dark:[&_li>span]:ring-slate-900 dark:[&_p]:text-slate-300">
-        <Timeline updates={i.updates} />
+        <Timeline updates={i.updates} slug={slug} />
       </div>
     </article>
   );

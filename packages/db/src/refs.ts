@@ -4,6 +4,7 @@ import { firestore } from "./admin";
 export const refs = {
   org: (orgId: string) => firestore().doc(`orgs/${orgId}`),
   members: (orgId: string) => firestore().collection(`orgs/${orgId}/members`),
+  teams: (orgId: string) => firestore().collection(`orgs/${orgId}/teams`),
   page: (orgId: string, pageId: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}`),
   summary: (orgId: string, pageId: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}/summary/current`),
   groups: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/groups`),

@@ -1,6 +1,10 @@
 import {
   STATUS_SEVERITY,
   type AlertRule,
+  type Audience,
+  type Member,
+  type Subscriber,
+  type Team,
   type ComponentStatus,
   type EventKind,
   type IncidentImpact,
@@ -160,7 +164,7 @@ function localHour(now: number, tz: string): number {
   }
 }
 
-export function inQuietHours(q: AlertRule["quietHours"], now = Date.now()): boolean {
+export function inQuietHours(q: Team["quietHours"], now = Date.now()): boolean {
   if (!q.enabled || q.startHour === q.endHour) return false;
   const h = localHour(now, q.tz);
   // Window may wrap midnight, e.g. 22 -> 7.
@@ -181,4 +185,130 @@ export function ruleMatches(rule: AlertRule, event: AlertEvent, channel: AlertRu
   if (!componentsMatch(rule.componentIds, event.componentIds)) return false;
   if (inQuietHours(rule.quietHours, now) && !(rule.criticalBypassesQuietHours && event.impact === "critical")) return false;
   return true;
+}
+
+/**
+ * Scope check that also understands whole groups. `groupOf` maps component id
+ * to its group id. Empty components and groups = everything.
+ */
+export function scopeMatches(
+  scope: { componentIds: string[]; groupIds?: string[] },
+  affected: string[],
+  groupOf: ReadonlyMap<string, string | null | undefined>,
+): boolean {
+  const groups = scope.groupIds ?? [];
+  if (scope.componentIds.length === 0 && groups.length === 0) return true;
+  if (affected.length === 0) return true; // page-wide event
+  return affected.some((c) => scope.componentIds.includes(c) || groups.includes(groupOf.get(c) ?? "\u0000"));
+}
+
+/** Components a team covers, with groups expanded. null = every component. */
+export function teamComponentIds(team: Pick<Team, "componentIds" | "groupIds">, groupOf: ReadonlyMap<string, string | null | undefined>): Set<string> | null {
+  if (team.componentIds.length === 0 && team.groupIds.length === 0) return null;
+  const out = new Set(team.componentIds);
+  for (const [cid, gid] of groupOf) if (gid && team.groupIds.includes(gid)) out.add(cid);
+  return out;
+}
+
+/**
+ * Does an event reach this team automatically? `explicit` = the poster picked
+ * the team by hand, which skips the scope, event and impact filters but still
+ * honours quiet hours (with the critical bypass).
+ */
+export function teamMatches(
+  team: Team,
+  event: AlertEvent,
+  groupOf: ReadonlyMap<string, string | null | undefined>,
+  now = Date.now(),
+  explicit = false,
+): boolean {
+  if (!team.enabled) return false;
+  if (!explicit) {
+    if (!team.events.includes(event.kind)) return false;
+    if (event.kind.startsWith("incident.") && !team.impacts.includes(event.impact)) return false;
+    if (!scopeMatches(team, event.componentIds, groupOf)) return false;
+  }
+  if (inQuietHours(team.quietHours, now) && !(team.criticalBypassesQuietHours && event.impact === "critical")) return false;
+  return true;
+}
+
+export type RecipientKind = "personal" | "team" | "subscriber";
+
+export interface Recipient {
+  email: string;
+  kind: RecipientKind;
+  /** Rule name, team name, or subscriber id depending on kind. */
+  ruleName?: string;
+  teamId?: string;
+  teamName?: string;
+  uid?: string;
+  subscriberId?: string;
+  subscriberToken?: string;
+}
+
+export interface RecipientPlan {
+  emails: Recipient[];
+  /** Members whose personal rules ask for push (pending the mobile app). */
+  pushUids: string[];
+  /** Names of teams that matched (even if every address was already covered). */
+  teamNames: string[];
+}
+
+/**
+ * Work out who gets an event, one email per address. Precedence when someone
+ * qualifies more than one way: personal alert rule, then team, then public
+ * subscription. Internal events never reach subscribers.
+ */
+export function planRecipients(input: {
+  event: AlertEvent;
+  audience: Audience;
+  internal?: boolean;
+  subscribers: Subscriber[];
+  teams: Team[];
+  rules: AlertRule[];
+  members: ReadonlyMap<string, Pick<Member, "email" | "mutedTeamIds">>;
+  groupOf: ReadonlyMap<string, string | null | undefined>;
+  now?: number;
+}): RecipientPlan {
+  const now = input.now ?? Date.now();
+  const byEmail = new Map<string, Recipient>();
+  const add = (r: Recipient) => {
+    const key = r.email.trim().toLowerCase();
+    if (key && !byEmail.has(key)) byEmail.set(key, { ...r, email: key });
+  };
+
+  // 1. Personal alert rules (one email per member even if several rules match).
+  const push = new Set<string>();
+  for (const rule of input.rules) {
+    const member = input.members.get(rule.uid);
+    if (!member) continue;
+    if (ruleMatches(rule, input.event, "email", now)) add({ email: member.email, kind: "personal", uid: rule.uid, ruleName: rule.name });
+    if (ruleMatches(rule, input.event, "push", now)) push.add(rule.uid);
+  }
+
+  // 2. Teams.
+  const picked = input.audience.teams === "auto" ? null : new Set(input.audience.teams);
+  const teamNames: string[] = [];
+  for (const team of input.teams) {
+    if (picked && !picked.has(team.id)) continue;
+    if (!teamMatches(team, input.event, input.groupOf, now, picked !== null)) continue;
+    teamNames.push(team.name);
+    for (const uid of team.memberUids) {
+      const m = input.members.get(uid);
+      if (!m || m.mutedTeamIds?.includes(team.id)) continue;
+      add({ email: m.email, kind: "team", uid, teamId: team.id, teamName: team.name });
+    }
+    for (const email of team.emails) add({ email, kind: "team", teamId: team.id, teamName: team.name });
+  }
+
+  // 3. Public subscribers.
+  if (input.audience.subscribers && !input.internal) {
+    for (const sub of input.subscribers) {
+      if (!sub.confirmed) continue;
+      if (!scopeMatches(sub, input.event.componentIds, input.groupOf)) continue;
+      add({ email: sub.target, kind: "subscriber", subscriberId: sub.id, subscriberToken: sub.token });
+    }
+  }
+
+  return { emails: [...byEmail.values()], pushUids: [...push], teamNames };
 }

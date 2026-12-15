@@ -3,9 +3,11 @@ import { notFound } from "next/navigation";
 import { refs, withId } from "@systemvigil/db";
 import type { Incident } from "@systemvigil/core";
 import { requireSession } from "@/lib/session";
-import { loadComponents } from "@/lib/data";
+import { audienceTeams, loadComponents, loadPage, loadTeams } from "@/lib/data";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
-import { ComponentStatusSelect, ImpactSelect, IncidentStatusRadios, NotifyToggle } from "@/components/incident-fields";
+import { ComponentStatusSelect, ImpactSelect, IncidentStatusRadios } from "@/components/incident-fields";
+import { AudiencePicker } from "@/components/audience-picker";
+import { RichEditor } from "@/components/rich-editor";
 import { IMPACT_COLORS, fmtDateTime } from "@/components/status";
 import { Timeline } from "@/components/timeline";
 import { deleteIncident, postUpdate } from "../actions";
@@ -18,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const snap = await refs.incidents(s.orgId, s.pageId).doc(id).get();
   if (!snap.exists) notFound();
   const incident = withId<Incident>(snap);
-  const { components } = await loadComponents(s);
+  const [{ components }, teams, page] = await Promise.all([loadComponents(s), loadTeams(s), loadPage(s)]);
   const names = components.filter((c) => incident.componentIds.includes(c.id)).map((c) => c.name);
   const resolved = incident.status === "resolved";
   return (
@@ -27,6 +29,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="mb-6 mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{incident.title}</h1>
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${IMPACT_COLORS[incident.impact]}`}>{incident.impact} impact</span>
+        {incident.internal && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">internal only</span>}
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${resolved ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`}>{incident.status}</span>
       </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -37,19 +40,19 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               <ActionForm action={postUpdate} className="space-y-4" resetOnSuccess>
                 <input type="hidden" name="id" value={incident.id} />
                 <IncidentStatusRadios value={incident.status} />
-                <textarea name="message" className="input min-h-24" required placeholder="What's changed?" aria-label="Update message" />
+                <RichEditor name="body" slug={page.slug} placeholder="What's changed?" />
                 <div className="grid gap-3 sm:grid-cols-2">
                   <ImpactSelect value={incident.impact} />
                   <ComponentStatusSelect value={incident.componentStatus} />
                 </div>
-                <NotifyToggle />
+                <AudiencePicker teams={audienceTeams(teams, components)} fixedComponentIds={incident.componentIds} internal={!!incident.internal} />
                 <SubmitButton pendingText="Posting…">Post update</SubmitButton>
               </ActionForm>
             </section>
           )}
           <section className="card p-6">
             <h2 className="mb-5 font-semibold">Timeline</h2>
-            <Timeline updates={incident.updates} />
+            <Timeline updates={incident.updates} slug={page.slug} showAudience />
           </section>
         </div>
         <aside className="card h-fit space-y-3 p-5 text-sm">

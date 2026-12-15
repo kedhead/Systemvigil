@@ -6,3 +6,6 @@ export * from "./notify";
 export * from "./incidents";
 export * from "./maintenance";
 export * from "./orgs";
+export * from "./teams";
+export * from "./attachments";
+export * from "./templates";
