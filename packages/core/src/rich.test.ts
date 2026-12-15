@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inlineImageIds, isRichDocEmpty, parseRichDoc, richToHtml, richToText, textToRichDoc, type RichDoc } from "./rich";
+import { inlineImageIds, isRichDocEmpty, parseRichDoc, richToHtml, safeColor, richToText, textToRichDoc, type RichDoc } from "./rich";
 
 const o = { mode: "web" as const, fileUrl: (id: string) => `https://app/f/${id}` };
 const doc: RichDoc = {
@@ -27,6 +27,21 @@ describe("richToHtml", () => {
     expect(html).toMatch(/<p style="[^"]+">API is <strong>down<\/strong>/);
     expect(html).toContain("color:#ff0000");
     expect(html).not.toContain("<h3>");
+  });
+
+  it("renders text colour as an inline style, in both modes", () => {
+    const colored: RichDoc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Resolved", marks: [{ type: "bold" }, { type: "textStyle", attrs: { color: "#16A34A" } }] }] }] };
+    expect(richToHtml(colored, o)).toBe('<p><span style="color:#16a34a"><strong>Resolved</strong></span></p>');
+    expect(richToHtml(colored, { ...o, mode: "email" })).toContain('<span style="color:#16a34a"><strong>Resolved</strong></span>');
+  });
+
+  it("only lets plain colours into style attributes", () => {
+    expect(safeColor("#abc")).toBe("#aabbcc");
+    expect(safeColor("rgb(220, 38, 38)")).toBe("#dc2626");
+    expect(safeColor("rgba(0,0,0,0.5)")).toBe("#000000");
+    for (const bad of ["red;background:url(x)", "#12345g", "rgb(300,0,0)", "expression(alert(1))", "", null, 5]) expect(safeColor(bad)).toBeNull();
+    const evil: RichDoc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [{ type: "textStyle", attrs: { color: '#fff" onmouseover="alert(1)' } }] }] }] };
+    expect(richToHtml(evil, o)).toBe("<p>x</p>");
   });
 
   it("neutralises hostile input", () => {
