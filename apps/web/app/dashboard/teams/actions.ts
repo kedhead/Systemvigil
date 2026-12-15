@@ -22,6 +22,7 @@ function parse(fd: FormData) {
     events: list(fd, "events"),
     quietHours: { enabled: bool(fd, "quietEnabled"), startHour: num(fd, "quietStart"), endHour: num(fd, "quietEnd"), tz: str(fd, "tz") || "UTC" },
     criticalBypassesQuietHours: bool(fd, "criticalBypass"),
+    push: bool(fd, "push"),
   });
 }
 
@@ -73,6 +74,7 @@ export async function createListForComponent(fd: FormData) {
     events: ["incident.created", "incident.updated", "incident.resolved", "maintenance.scheduled", "maintenance.started", "maintenance.completed"],
     quietHours: { enabled: false, startHour: 22, endHour: 7, tz: "UTC" },
     criticalBypassesQuietHours: true,
+    push: true,
   });
   revalidatePath("/dashboard", "layout");
   redirect(`/dashboard/teams?open=${id}#team-${id}`);

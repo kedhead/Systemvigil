@@ -71,6 +71,8 @@ export interface Member {
   role: Role;
   /** Teams this member has muted for themselves without leaving them. */
   mutedTeamIds?: string[];
+  /** Push for team alerts on this member's phones. Absent = on. Personal rules pick their own channels. */
+  teamPush?: boolean;
   createdAt: number;
 }
 
@@ -268,6 +270,8 @@ export interface Team {
   events: EventKind[];
   quietHours: QuietHours;
   criticalBypassesQuietHours: boolean;
+  /** Push to members' phones as well as email. Absent = on. */
+  push?: boolean;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -417,6 +421,7 @@ export const teamInputSchema = z.object({
   events: z.array(z.enum(EVENT_KINDS)).min(1, "Pick at least one event"),
   quietHours: quietHoursSchema,
   criticalBypassesQuietHours: z.boolean(),
+  push: z.boolean().default(true),
 });
 
 export const audienceSchema = z.object({

@@ -18,6 +18,7 @@ export const refs = {
   checkResults: (orgId: string, monitorId: string) => firestore().collection(`orgs/${orgId}/monitors/${monitorId}/checkResults`),
   user: (uid: string) => firestore().doc(`users/${uid}`),
   alertRules: (uid: string) => firestore().collection(`users/${uid}/alertRules`),
+  devices: (uid: string) => firestore().collection(`users/${uid}/devices`),
   slug: (slug: string) => firestore().doc(`slugs/${slug}`),
   notifications: () => firestore().collection("notifications"),
 };

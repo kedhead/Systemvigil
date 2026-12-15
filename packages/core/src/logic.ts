@@ -246,10 +246,19 @@ export interface Recipient {
   subscriberToken?: string;
 }
 
+/** A signed-in user who should get a push on their phones. */
+export interface PushRecipient {
+  uid: string;
+  via: "personal" | "team";
+  ruleName?: string;
+  teamId?: string;
+  teamName?: string;
+}
+
 export interface RecipientPlan {
   emails: Recipient[];
-  /** Members whose personal rules ask for push (pending the mobile app). */
-  pushUids: string[];
+  /** One entry per user, personal rule first, then team. */
+  push: PushRecipient[];
   /** Names of teams that matched (even if every address was already covered). */
   teamNames: string[];
 }
@@ -266,7 +275,7 @@ export function planRecipients(input: {
   subscribers: Subscriber[];
   teams: Team[];
   rules: AlertRule[];
-  members: ReadonlyMap<string, Pick<Member, "email" | "mutedTeamIds">>;
+  members: ReadonlyMap<string, Pick<Member, "email" | "mutedTeamIds" | "teamPush">>;
   groupOf: ReadonlyMap<string, string | null | undefined>;
   now?: number;
 }): RecipientPlan {
@@ -278,12 +287,15 @@ export function planRecipients(input: {
   };
 
   // 1. Personal alert rules (one email per member even if several rules match).
-  const push = new Set<string>();
+  const push = new Map<string, PushRecipient>();
+  const addPush = (r: PushRecipient) => {
+    if (!push.has(r.uid)) push.set(r.uid, r);
+  };
   for (const rule of input.rules) {
     const member = input.members.get(rule.uid);
     if (!member) continue;
     if (ruleMatches(rule, input.event, "email", now)) add({ email: member.email, kind: "personal", uid: rule.uid, ruleName: rule.name });
-    if (ruleMatches(rule, input.event, "push", now)) push.add(rule.uid);
+    if (ruleMatches(rule, input.event, "push", now)) addPush({ uid: rule.uid, via: "personal", ruleName: rule.name });
   }
 
   // 2. Teams.
@@ -297,6 +309,8 @@ export function planRecipients(input: {
       const m = input.members.get(uid);
       if (!m || m.mutedTeamIds?.includes(team.id)) continue;
       add({ email: m.email, kind: "team", uid, teamId: team.id, teamName: team.name });
+      // Team push is on unless the team is email-only or the member turned it off.
+      if (team.push !== false && m.teamPush !== false) addPush({ uid, via: "team", teamId: team.id, teamName: team.name });
     }
     for (const email of team.emails) add({ email, kind: "team", teamId: team.id, teamName: team.name });
   }
@@ -310,5 +324,5 @@ export function planRecipients(input: {
     }
   }
 
-  return { emails: [...byEmail.values()], pushUids: [...push], teamNames };
+  return { emails: [...byEmail.values()], push: [...push.values()], teamNames };
 }
