@@ -8,7 +8,7 @@ runConfig:
 
 env:
   - variable: APP_URL
-    value: https://REPLACE_WITH_APP_HOSTING_URL
+    value: https://systemvigil--systemvigil-61416.us-east4.hosted.app
     availability: [BUILD, RUNTIME]
   - variable: EMAIL_FROM
     value: "System Vigil <alerts@REPLACE_WITH_VERIFIED_DOMAIN>"
