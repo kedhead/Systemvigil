@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { refs, withId } from "@systemvigil/db";
 import type { Incident } from "@systemvigil/core";
 import { requireSession } from "@/lib/session";
-import { audienceTeams, loadComponents, loadTeams } from "@/lib/data";
+import { audienceTeams, loadComponents, loadPage, loadTeams } from "@/lib/data";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
 import { ComponentStatusSelect, ImpactSelect, IncidentStatusRadios } from "@/components/incident-fields";
 import { AudiencePicker } from "@/components/audience-picker";
+import { RichEditor } from "@/components/rich-editor";
 import { IMPACT_COLORS, fmtDateTime } from "@/components/status";
 import { Timeline } from "@/components/timeline";
 import { deleteIncident, postUpdate } from "../actions";
@@ -19,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const snap = await refs.incidents(s.orgId, s.pageId).doc(id).get();
   if (!snap.exists) notFound();
   const incident = withId<Incident>(snap);
-  const [{ components }, teams] = await Promise.all([loadComponents(s), loadTeams(s)]);
+  const [{ components }, teams, page] = await Promise.all([loadComponents(s), loadTeams(s), loadPage(s)]);
   const names = components.filter((c) => incident.componentIds.includes(c.id)).map((c) => c.name);
   const resolved = incident.status === "resolved";
   return (
@@ -39,7 +40,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               <ActionForm action={postUpdate} className="space-y-4" resetOnSuccess>
                 <input type="hidden" name="id" value={incident.id} />
                 <IncidentStatusRadios value={incident.status} />
-                <textarea name="message" className="input min-h-24" required placeholder="What's changed?" aria-label="Update message" />
+                <RichEditor name="body" slug={page.slug} placeholder="What's changed?" />
                 <div className="grid gap-3 sm:grid-cols-2">
                   <ImpactSelect value={incident.impact} />
                   <ComponentStatusSelect value={incident.componentStatus} />
@@ -51,7 +52,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           )}
           <section className="card p-6">
             <h2 className="mb-5 font-semibold">Timeline</h2>
-            <Timeline updates={incident.updates} showAudience />
+            <Timeline updates={incident.updates} slug={page.slug} showAudience />
           </section>
         </div>
         <aside className="card h-fit space-y-3 p-5 text-sm">

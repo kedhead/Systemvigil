@@ -39,7 +39,7 @@ Needs Node 22+, pnpm 10, and Java 21+ for the Firebase emulators.
 ```bash
 pnpm install
 cp apps/web/.env.example apps/web/.env.local
-pnpm emulators                       # terminal 1: Auth + Firestore emulators
+pnpm emulators                       # terminal 1: Auth + Firestore + Storage emulators
 pnpm dev                             # terminal 2: web app on http://localhost:3000
 FIREBASE_PROJECT_ID=demo-systemvigil FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
   ALLOW_PRIVATE_CHECKS=1 pnpm dev:worker   # terminal 3: worker loop
@@ -60,6 +60,14 @@ One-time console steps:
 5. **Rules + indexes:** `firebase deploy --only firestore --project systemvigil-61416`.
 6. **Worker:** `PROJECT=systemvigil-61416 APP_URL=https://<backend-url> ./scripts/deploy-worker.sh` (Cloud Run + Cloud Scheduler every minute / 5 minutes).
 7. **Email (when ready):** create a Resend account, verify a sending domain, then `firebase apphosting:secrets:set resend-api-key`, uncomment the secret in `apphosting.yaml`, set `EMAIL_FROM`, and re-run step 6.
+8. **Attachments (Cloud Storage):** Build → Storage → Get started (creates the default `systemvigil-61416.firebasestorage.app` bucket). Then in Cloud Shell:
+   ```sh
+   firebase deploy --only storage --project systemvigil-61416
+   gcloud storage buckets add-iam-policy-binding gs://systemvigil-61416.firebasestorage.app \
+     --member=serviceAccount:firebase-app-hosting-compute@systemvigil-61416.iam.gserviceaccount.com \
+     --role=roles/storage.objectAdmin
+   ```
+   The rules deny all direct client access; the app uploads and serves files itself. Set `FIREBASE_STORAGE_BUCKET` only if you use a different bucket.
 
 ## Tests
 

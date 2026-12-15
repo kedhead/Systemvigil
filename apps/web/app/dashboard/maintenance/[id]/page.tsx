@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { refs, withId } from "@systemvigil/db";
 import type { Maintenance } from "@systemvigil/core";
 import { requireSession } from "@/lib/session";
-import { loadComponents } from "@/lib/data";
+import { loadComponents, loadPage } from "@/lib/data";
 import { ConfirmButton, SubmitButton } from "@/components/action-form";
 import { fmtDateTime } from "@/components/status";
 import { Timeline } from "@/components/timeline";
@@ -34,7 +34,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const snap = await refs.maintenances(s.orgId, s.pageId).doc(id).get();
   if (!snap.exists) notFound();
   const m = withId<Maintenance>(snap);
-  const { components } = await loadComponents(s);
+  const [{ components }, page] = await Promise.all([loadComponents(s), loadPage(s)]);
   const names = components.filter((c) => m.componentIds.includes(c.id)).map((c) => c.name);
   return (
     <>
@@ -47,7 +47,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <section className="card p-6">
           <h2 className="mb-5 font-semibold">Timeline</h2>
-          <Timeline updates={m.updates} labels={LABELS} showAudience />
+          <Timeline updates={m.updates} labels={LABELS} slug={page.slug} showAudience />
         </section>
         <aside className="card h-fit space-y-3 p-5 text-sm">
           <div><div className="text-slate-500">Window</div>{fmtDateTime(m.scheduledStart)} → {fmtDateTime(m.scheduledEnd)}</div>

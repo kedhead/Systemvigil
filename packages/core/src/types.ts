@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Attachment, RichDoc } from "./rich";
 
 // ---------- Enums ----------
 
@@ -136,6 +137,10 @@ export interface IncidentUpdate {
   createdBy?: string;
   /** Absent when the update was posted without notifying anyone. */
   audience?: AudienceRecord | null;
+  /** Rich text (editor JSON). `message` holds the plain-text version. Absent on old updates. */
+  body?: RichDoc | null;
+  /** Files attached to this update (inline images are listed too). */
+  attachments?: Attachment[];
 }
 
 export interface Incident {
@@ -266,6 +271,28 @@ export interface Team {
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+/** A saved starting point for an incident or maintenance post. */
+export interface Template {
+  id: string;
+  kind: "incident" | "maintenance";
+  name: string;
+  title: string;
+  body: RichDoc;
+  status?: IncidentStatus;
+  impact?: IncidentImpact;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Stored at orgs/{orgId}/attachments/{id}; the file lives in Cloud Storage at `path`. */
+export interface AttachmentDoc extends Attachment {
+  path: string;
+  createdBy: string;
+  createdAt: number;
+  /** Set once the file is posted with an update. Public unless the item is internal. */
+  ref?: { kind: "incident" | "maintenance"; id: string; internal: boolean } | null;
 }
 
 /** Denormalized public view of a page: the public page is one doc read. */

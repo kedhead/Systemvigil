@@ -10,7 +10,9 @@ import {
   type IncidentStatus,
   type IncidentUpdate,
   type Maintenance,
+  type RichDoc,
 } from "@systemvigil/core";
+import { claimAttachments } from "./attachments";
 import { firestore } from "./admin";
 import { audienceRecord, DEFAULT_AUDIENCE, notify } from "./notify";
 import { refs, withId } from "./refs";
@@ -74,15 +76,22 @@ export interface CreateIncidentInput {
   notify: boolean;
   audience?: Audience;
   internal?: boolean;
+  /** Rich text; `message` must be its plain-text version. */
+  body?: RichDoc | null;
+  attachmentIds?: string[];
   createdBy?: string;
   autoCreatedByMonitorId?: string | null;
 }
 
 export async function createIncident(orgId: string, pageId: string, input: CreateIncidentInput, now = Date.now()) {
   const ref = refs.incidents(orgId, pageId).doc();
-  const update: IncidentUpdate = { id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy };
-  const resolved = input.status === "resolved";
   const internal = !!input.internal;
+  const attachments = await claimAttachments(orgId, input.attachmentIds ?? [], { kind: "incident", id: ref.id, internal });
+  const update: IncidentUpdate = {
+    id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy,
+    ...(input.body ? { body: input.body } : {}), ...(attachments.length ? { attachments } : {}),
+  };
+  const resolved = input.status === "resolved";
   const incident: Omit<Incident, "id"> = {
     title: input.title,
     status: input.status,
@@ -107,6 +116,8 @@ export async function createIncident(orgId: string, pageId: string, input: Creat
       componentIds: input.componentIds,
       title: input.title,
       message: input.message,
+      body: input.body,
+      attachments,
       badge: INCIDENT_STATUS_LABEL[input.status],
       path: `/incidents/${ref.id}`,
       refId: ref.id,
@@ -126,6 +137,8 @@ export interface IncidentUpdateInput {
   componentStatus?: ComponentStatus;
   notify: boolean;
   audience?: Audience;
+  body?: RichDoc | null;
+  attachmentIds?: string[];
   createdBy?: string;
 }
 
@@ -134,7 +147,11 @@ export async function addIncidentUpdate(orgId: string, pageId: string, incidentI
   const snap = await ref.get();
   if (!snap.exists) throw new Error("Incident not found");
   const incident = withId<Incident>(snap);
-  const update: IncidentUpdate = { id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy };
+  const attachments = await claimAttachments(orgId, input.attachmentIds ?? [], { kind: "incident", id: incidentId, internal: !!incident.internal });
+  const update: IncidentUpdate = {
+    id: randomUUID(), status: input.status, message: input.message, createdAt: now, createdBy: input.createdBy,
+    ...(input.body ? { body: input.body } : {}), ...(attachments.length ? { attachments } : {}),
+  };
   const resolved = input.status === "resolved";
   const impact = input.impact ?? incident.impact;
   const componentStatus = input.componentStatus ?? incident.componentStatus;
@@ -156,6 +173,8 @@ export async function addIncidentUpdate(orgId: string, pageId: string, incidentI
       componentIds: incident.componentIds,
       title: incident.title,
       message: input.message,
+      body: input.body,
+      attachments,
       badge: INCIDENT_STATUS_LABEL[input.status],
       path: `/incidents/${incidentId}`,
       refId: incidentId,

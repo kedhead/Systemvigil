@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
-import type { Audience, IncidentUpdate, Maintenance, MaintenanceStatus } from "@systemvigil/core";
+import type { Audience, IncidentUpdate, Maintenance, MaintenanceStatus, RichDoc } from "@systemvigil/core";
+import { claimAttachments } from "./attachments";
 import { recomputeComponentStatuses, recordAudience } from "./incidents";
 import { audienceRecord, DEFAULT_AUDIENCE, notify } from "./notify";
 import { refs, withId } from "./refs";
@@ -16,6 +17,9 @@ export interface CreateMaintenanceInput {
   notify: boolean;
   audience?: Audience;
   internal?: boolean;
+  /** Rich text for the details; `description` must be its plain-text version. */
+  body?: RichDoc | null;
+  attachmentIds?: string[];
   createdBy?: string;
 }
 
@@ -25,8 +29,12 @@ function fmt(ms: number) {
 
 export async function createMaintenance(orgId: string, pageId: string, input: CreateMaintenanceInput, now = Date.now()) {
   const ref = refs.maintenances(orgId, pageId).doc();
-  const first: IncidentUpdate = { id: randomUUID(), status: "investigating", message: input.description || "Maintenance scheduled.", createdAt: now, createdBy: input.createdBy };
   const internal = !!input.internal;
+  const attachments = await claimAttachments(orgId, input.attachmentIds ?? [], { kind: "maintenance", id: ref.id, internal });
+  const first: IncidentUpdate = {
+    id: randomUUID(), status: "investigating", message: input.description || "Maintenance scheduled.", createdAt: now, createdBy: input.createdBy,
+    ...(input.body ? { body: input.body } : {}), ...(attachments.length ? { attachments } : {}),
+  };
   const doc: Omit<Maintenance, "id"> = {
     title: input.title,
     description: input.description,
@@ -49,7 +57,10 @@ export async function createMaintenance(orgId: string, pageId: string, input: Cr
       impact: "none",
       componentIds: input.componentIds,
       title: input.title,
-      message: `${input.description}\n\nWindow: ${fmt(input.scheduledStart)} to ${fmt(input.scheduledEnd)}`.trim(),
+      message: input.description,
+      body: input.body,
+      attachments,
+      footnote: `Window: ${fmt(input.scheduledStart)} to ${fmt(input.scheduledEnd)}`,
       badge: "Scheduled",
       path: `/maintenance/${ref.id}`,
       refId: ref.id,

@@ -1,7 +1,12 @@
 import { Timestamp } from "firebase-admin/firestore";
 import {
   planRecipients,
+  formatBytes,
+  inlineImageIds,
+  richToHtml,
   type AlertRule,
+  type Attachment,
+  type RichDoc,
   type Audience,
   type AudienceRecord,
   type Component,
@@ -34,6 +39,11 @@ export interface NotifyEvent {
   internal?: boolean;
   /** Dashboard path for team emails, e.g. /dashboard/incidents/abc. */
   dashboardPath?: string;
+  /** Rich version of `message`. When set, emails render it instead of the plain text. */
+  body?: RichDoc | null;
+  attachments?: Attachment[];
+  /** Extra line shown after the message (e.g. the maintenance window). */
+  footnote?: string;
 }
 
 const HEADINGS: Record<EventKind, string> = {
@@ -95,6 +105,18 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
   const dashUrl = appUrl(event.dashboardPath ?? "/dashboard");
   const heading = `${event.internal ? "[Internal] " : ""}${HEADINGS[event.kind]}: ${event.title}`;
   const affectedLine = affected.length ? `Affected: ${affected.join(", ")}` : "";
+  const fileUrl = (id: string) => appUrl(`/s/${page.slug}/files/${id}`);
+  const bodyHtml = event.body ? richToHtml(event.body, { mode: "email", fileUrl, linkColor: page.branding.brandColor }) : undefined;
+  // With a rich body, `message` is its plain-text twin (used for the text part).
+  const lead = [event.body ? "" : event.message, event.footnote ?? ""];
+  // Inline images are already in the HTML body; list the other files. The
+  // text part has no images, so it links the inline ones after the body.
+  const inline = new Set(inlineImageIds(event.body));
+  const inlineFiles = (event.attachments ?? []).filter((a) => inline.has(a.id));
+  const files = (event.attachments ?? []).filter((a) => !inline.has(a.id)).map((a) => ({ name: a.name, url: fileUrl(a.id), size: formatBytes(a.size) }));
+  const bodyText = event.body
+    ? [event.message, ...inlineFiles.map((a) => `[Image: ${a.name}] ${fileUrl(a.id)}`)].join("\n\n")
+    : undefined;
 
   const toMessage = (r: Recipient): EmailMessage => {
     if (r.kind === "subscriber") {
@@ -104,7 +126,8 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
         pageName: page.name,
         heading,
         badge: event.badge,
-        paragraphs: [event.message, affectedLine].filter(Boolean),
+        bodyHtml, bodyText, attachments: files,
+        paragraphs: [...lead, affectedLine].filter(Boolean),
         cta: { label: "View status page", url: publicUrl },
         footer: `You're subscribed to ${page.name} status updates.`,
         unsubscribeUrl,
@@ -123,7 +146,8 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
       pageName: r.kind === "team" ? `${page.name} · ${r.teamName}` : `${page.name} · team alert`,
       heading,
       badge: `${event.badge} · impact ${event.impact}`,
-      paragraphs: [event.message, affectedLine, why].filter(Boolean),
+      bodyHtml, bodyText, attachments: files,
+      paragraphs: [...lead, affectedLine, why].filter(Boolean),
       // Plain-email team recipients may have no login, so point them at the public page unless the event is internal.
       cta: r.uid || event.internal ? { label: "Open dashboard", url: dashUrl } : { label: "View status page", url: publicUrl },
       footer,

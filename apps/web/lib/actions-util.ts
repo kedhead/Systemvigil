@@ -1,4 +1,5 @@
 import type { ActionResult } from "@/components/action-form";
+import { isRichDocEmpty, parseRichDoc, richToText } from "@systemvigil/core";
 import { z } from "zod";
 
 /** Run a server action body and turn thrown errors into form messages. */
@@ -28,4 +29,13 @@ export function audienceFrom(fd: FormData): { notify: boolean; audience: { subsc
       teams: str(fd, "teamsMode") === "custom" ? list(fd, "teamIds") : "auto",
     },
   };
+}
+
+/** Read a RichEditor field: the doc, its plain text, and attached file ids. */
+export function richFrom(fd: FormData, field: string, opts: { required?: string } = {}) {
+  const body = parseRichDoc(str(fd, field));
+  const empty = isRichDocEmpty(body);
+  if (empty && opts.required) throw new Error(opts.required);
+  const text = body && !empty ? richToText(body) || "See the attached image." : "";
+  return { body: empty ? null : body, text, attachmentIds: list(fd, "attachmentIds") };
 }

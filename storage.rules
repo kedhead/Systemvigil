@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Attachments are uploaded and served only through the app's server
+// (Admin SDK, which bypasses these rules), so clients get no direct access.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
