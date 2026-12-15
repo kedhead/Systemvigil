@@ -56,7 +56,7 @@ One-time console steps:
 1. **Firestore:** Build → Firestore Database → Create database (Native mode, `nam5` or `us-central1`).
 2. **Auth:** Build → Authentication → Get started → enable **Email/Password** and **Google**.
 3. **Web app:** Project settings → Your apps → add a **Web app** (App Hosting picks up its config automatically).
-4. **App Hosting:** Build → App Hosting → Create backend → connect GitHub `kedhead/systemvigil`, branch `main`, **root directory `apps/web`**. After the first rollout, set `APP_URL` in `apps/web/apphosting.yaml` to the backend URL, and add that domain under Authentication → Settings → Authorized domains.
+4. **App Hosting:** Build → App Hosting → Create backend → connect GitHub `kedhead/systemvigil`, live branch `main`, **root directory `apps/web`** (the repo is a Turborepo monorepo, which App Hosting detects from `turbo.json`). Merge this PR first so `main` has the app. After the first rollout, set `APP_URL` in `apps/web/apphosting.yaml` to the backend URL, and add that domain under Authentication → Settings → Authorized domains.
 5. **Rules + indexes:** `firebase deploy --only firestore --project systemvigil-61416`.
 6. **Worker:** `PROJECT=systemvigil-61416 APP_URL=https://<backend-url> ./scripts/deploy-worker.sh` (Cloud Run + Cloud Scheduler every minute / 5 minutes).
 7. **Email (when ready):** create a Resend account, verify a sending domain, then `firebase apphosting:secrets:set resend-api-key`, uncomment the secret in `apphosting.yaml`, set `EMAIL_FROM`, and re-run step 6.

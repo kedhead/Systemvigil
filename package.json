@@ -5,14 +5,16 @@
   "scripts": {
     "dev": "pnpm --filter @systemvigil/web dev",
     "dev:worker": "pnpm --filter @systemvigil/worker dev",
-    "build": "pnpm -r build",
+    "build": "turbo run build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-systemvigil",
-    "seed": "pnpm --filter @systemvigil/db seed"
+    "seed": "pnpm --filter @systemvigil/db seed",
+    "build:web": "turbo run build --filter=@systemvigil/web"
   },
   "devDependencies": {
     "firebase-tools": "^15.39.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "turbo": "^2.11.14"
   }
 }
