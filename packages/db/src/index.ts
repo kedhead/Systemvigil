@@ -9,3 +9,5 @@ export * from "./orgs";
 export * from "./teams";
 export * from "./attachments";
 export * from "./templates";
+export * from "./push";
+export * from "./devices";

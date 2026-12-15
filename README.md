@@ -20,8 +20,9 @@ See [docs/SPEC.md](docs/SPEC.md) for the product spec and stack.
 - **Scheduled maintenance** that starts and ends on its own.
 - **HTTP uptime checks** (status range, keyword, thresholds) that flip component status and open/resolve incidents automatically.
 - **Subscriber email** with double opt-in, per-component preferences, and one-click unsubscribe.
-- **Personal alert rules** for team members: components, impacts, events, channels (email now, push reserved for the app) and quiet hours with a critical bypass.
+- **Personal alert rules** for team members: components, impacts, events, channels (email, plus push to the phone app) and quiet hours with a critical bypass.
 - **Public JSON API** at `/api/v1/status/<slug>`.
+- **Push alerts backend** for the mobile app: phone registry, push for personal rules and team members (per-team and per-person switches), FCM sending with dead-token cleanup, and a token-authenticated `/api/app/*` API.
 
 ## Layout
 
@@ -69,6 +70,15 @@ One-time console steps:
    ```
    The rules deny all direct client access; the app uploads and serves files itself. Set `FIREBASE_STORAGE_BUCKET` only if you use a different bucket.
 9. **Google sign-in on phones (optional hardening):** Google sign-in uses a popup, and falls back to a full-page redirect when a browser blocks the popup. For that redirect to work in Safari, serve the auth handler from our own domain: in Google Cloud console → APIs & Services → Credentials → the **Web client (auto created by Google Service)** → Authorized redirect URIs, add `https://<backend-url>/__/auth/handler`. Then uncomment `AUTH_SAME_ORIGIN` in `apps/web/apphosting.yaml` and let it roll out. (`next.config.ts` already proxies `/__/auth/*` to Firebase.)
+10. **Push alerts (mobile app):** in Cloud Shell, turn on the FCM API, let the web app send push, and deploy the new `devices` index:
+    ```sh
+    gcloud services enable fcm.googleapis.com --project systemvigil-61416
+    gcloud projects add-iam-policy-binding systemvigil-61416 \
+      --member=serviceAccount:firebase-app-hosting-compute@systemvigil-61416.iam.gserviceaccount.com \
+      --role=roles/firebasecloudmessaging.admin
+    firebase deploy --only firestore:indexes --project systemvigil-61416
+    ```
+    The worker runs as the default compute service account, which can already send. For iPhones, upload an APNs auth key (Apple Developer → Keys → new key with Apple Push Notifications service) under Firebase console → Project settings → Cloud Messaging → Apple app configuration once the iOS app is registered. Set `PUSH_MODE=console` to log pushes instead of sending them.
 
 ## Tests
 

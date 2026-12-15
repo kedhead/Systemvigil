@@ -1,6 +1,8 @@
 import { Timestamp } from "firebase-admin/firestore";
 import {
   planRecipients,
+  planAllowsPush,
+  pushContent,
   formatBytes,
   inlineImageIds,
   richToHtml,
@@ -13,6 +15,7 @@ import {
   type EventKind,
   type IncidentImpact,
   type Member,
+  type Org,
   type Page,
   type Recipient,
   type Subscriber,
@@ -20,6 +23,8 @@ import {
 } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail, type EmailMessage } from "./email";
+import { activeDevicesFor, dropStaleDevices } from "./devices";
+import { getPushSender } from "./push";
 import { refs, withId } from "./refs";
 
 export interface NotifyEvent {
@@ -68,13 +73,15 @@ export const DEFAULT_AUDIENCE: Audience = { subscribers: true, teams: "auto" };
 
 /**
  * Fan a page event out to personal alert rules, teams and confirmed public
- * subscribers, one email per address. Push (FCM) is logged as pending until
- * the mobile app lands. POC runs inline; MVP moves the fan-out to Cloud Tasks.
+ * subscribers, one email per address, plus a push to each signed-in user's
+ * phones (personal push rules and team members). POC runs inline; MVP moves
+ * the fan-out to Cloud Tasks.
  */
-export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushPending: number }> {
+export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushed: number }> {
   const audience = event.audience ?? DEFAULT_AUDIENCE;
   const wantSubs = audience.subscribers && !event.internal;
-  const [pageSnap, compsSnap, subsSnap, rulesSnap, membersSnap, teamsSnap] = await Promise.all([
+  const [orgSnap, pageSnap, compsSnap, subsSnap, rulesSnap, membersSnap, teamsSnap] = await Promise.all([
+    refs.org(orgId).get(),
     refs.page(orgId, pageId).get(),
     refs.components(orgId, pageId).get(),
     wantSubs ? refs.subscribers(orgId, pageId).where("confirmed", "==", true).get() : null,
@@ -179,11 +186,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
       recipientId: r.subscriberId ?? r.uid ?? r.email, to: r.email, status, error, createdAt: now, expiresAt,
     });
   });
-  for (const uid of plan.pushUids) {
-    log.set(refs.notifications().doc(), {
-      orgId, pageId, kind: event.kind, refId: event.refId, channel: "push", audience: "team", via: "personal", recipientId: uid, status: "pending_app", error: null, createdAt: now, expiresAt,
-    });
-  }
+  const pushed = await sendPush({ orgId, pageId, event, plan, org: orgSnap.data() as Org | undefined, pageName: page.name, affected, now, expiresAt, log });
   await log.commit();
   return {
     subscribers: wantSubs,
@@ -192,8 +195,69 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
     recipientCount: plan.emails.length,
     sent,
     failed,
-    pushPending: plan.pushUids.length,
+    pushed,
   };
+}
+
+/** Send the push part of an event and add it to the delivery log. Returns phones reached. */
+async function sendPush(a: {
+  orgId: string;
+  pageId: string;
+  event: NotifyEvent;
+  plan: ReturnType<typeof planRecipients>;
+  org: Org | undefined;
+  pageName: string;
+  affected: string[];
+  now: number;
+  expiresAt: Timestamp;
+  log: FirebaseFirestore.WriteBatch;
+}): Promise<number> {
+  const { orgId, pageId, event, plan, now, expiresAt, log } = a;
+  if (!plan.push.length || !planAllowsPush(a.org?.plan)) return 0;
+  const devices = await activeDevicesFor(plan.push.map((p) => p.uid));
+  const content = pushContent({
+    kind: event.kind,
+    impact: event.impact,
+    title: event.title,
+    message: event.message,
+    pageName: a.pageName,
+    internal: event.internal,
+    affected: a.affected,
+    ref: { orgId, pageId, refId: event.refId },
+  });
+  const targets = plan.push.flatMap((p) => (devices.get(p.uid) ?? []).map((d) => ({ p, d })));
+  const byUser = new Map<string, { ok: number; errors: string[] }>();
+  const stale: { uid: string; deviceId: string }[] = [];
+  if (targets.length) {
+    let results: { ok: boolean; error?: string; stale?: boolean }[];
+    try {
+      results = (await getPushSender().send(targets.map((t) => t.d.token), content)).results;
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      results = targets.map(() => ({ ok: false, error }));
+    }
+    targets.forEach(({ p, d }, i) => {
+      const r = results[i] ?? { ok: false, error: "no result" };
+      const u = byUser.get(p.uid) ?? { ok: 0, errors: [] };
+      if (r.ok) u.ok++;
+      else u.errors.push(r.error ?? "failed");
+      if (r.stale) stale.push({ uid: p.uid, deviceId: d.id });
+      byUser.set(p.uid, u);
+    });
+  }
+  if (stale.length) await dropStaleDevices(stale).catch(() => undefined);
+  let pushed = 0;
+  for (const p of plan.push) {
+    const u = byUser.get(p.uid);
+    pushed += u?.ok ?? 0;
+    // One log row per person: "no_device" means they qualified but have no phone with push on.
+    const status = !u ? "no_device" : u.ok ? "sent" : "failed";
+    log.set(refs.notifications().doc(), {
+      orgId, pageId, kind: event.kind, refId: event.refId, channel: "push", audience: "team", via: p.via, teamId: p.teamId ?? null,
+      recipientId: p.uid, devices: u ? u.ok + u.errors.length : 0, status, error: u?.errors[0] ?? null, createdAt: now, expiresAt,
+    });
+  }
+  return pushed;
 }
 
 /** The part of a notify() result that's stored on the update. */

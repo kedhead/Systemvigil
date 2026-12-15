@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { alertRuleInputSchema } from "@systemvigil/core";
-import { refs } from "@systemvigil/db";
+import { refs, removeDevice, setDeviceEnabled, setTeamPush } from "@systemvigil/db";
 import { requireSession } from "@/lib/session";
 import { attempt, bool, list, num, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -47,5 +47,24 @@ export async function toggleRule(fd: FormData) {
 export async function deleteRule(fd: FormData) {
   const s = await requireSession();
   await refs.alertRules(s.uid).doc(str(fd, "id")).delete();
+  revalidatePath("/dashboard/alerts");
+}
+
+/** Team alerts as push on my phones (personal rules pick their own channels). */
+export async function toggleTeamPush(fd: FormData) {
+  const s = await requireSession();
+  await setTeamPush(s.orgId, s.uid, str(fd, "on") === "true");
+  revalidatePath("/dashboard/alerts");
+}
+
+export async function pauseDevice(fd: FormData) {
+  const s = await requireSession();
+  await setDeviceEnabled(s.uid, str(fd, "id"), str(fd, "enabled") === "true");
+  revalidatePath("/dashboard/alerts");
+}
+
+export async function forgetDevice(fd: FormData) {
+  const s = await requireSession();
+  await removeDevice(s.uid, str(fd, "id"));
   revalidatePath("/dashboard/alerts");
 }

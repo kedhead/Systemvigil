@@ -92,3 +92,26 @@ describe("parseEmailList", () => {
     expect(invalid).toEqual(["bad@"]);
   });
 });
+
+describe("planRecipients push", () => {
+  const ops = team({ id: "ops", name: "Ops", memberUids: ["u1", "u2", "u3"] });
+  const m = new Map([
+    ["u1", { email: "a@x.com" }],
+    ["u2", { email: "b@x.com", teamPush: false }],
+    ["u3", { email: "c@x.com", mutedTeamIds: ["ops"] }],
+    ["u4", { email: "d@x.com" }],
+  ]);
+  const base = { event: ev, audience: { subscribers: false, teams: "auto" as const }, members: m, groupOf, now: noon, subscribers: [], teams: [ops] };
+
+  it("pushes team members unless they turned team push off or muted the team", () => {
+    const plan = planRecipients({ ...base, rules: [] });
+    expect(plan.push).toEqual([{ uid: "u1", via: "team", teamId: "ops", teamName: "Ops" }]);
+  });
+  it("personal push rules win and still apply with team push off", () => {
+    const plan = planRecipients({ ...base, rules: [rule({ uid: "u1", channels: ["push"] }), rule({ id: "r2", uid: "u2", name: "Mine too", channels: ["push"] })] });
+    expect(plan.push.map((p) => [p.uid, p.via])).toEqual([["u1", "personal"], ["u2", "personal"]]);
+  });
+  it("email-only teams send no push", () => {
+    expect(planRecipients({ ...base, rules: [], teams: [{ ...ops, push: false }] }).push).toEqual([]);
+  });
+});

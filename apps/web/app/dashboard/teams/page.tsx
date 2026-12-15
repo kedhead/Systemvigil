@@ -62,6 +62,10 @@ function TeamForm({ team, groups, components, members }: { team?: Team; groups: 
         <EventChips selected={team?.events ?? ["incident.created", "incident.updated", "incident.resolved", "maintenance.scheduled"]} />
       </div>
       <QuietHoursFields quiet={team?.quietHours} criticalBypass={team?.criticalBypassesQuietHours} />
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input type="checkbox" name="push" defaultChecked={team?.push !== false} className="accent-indigo-600" />
+        Also send push alerts to members&rsquo; phones <span className="text-slate-400">(System Vigil app)</span>
+      </label>
       <SubmitButton>{team ? "Save team" : "Add team"}</SubmitButton>
     </ActionForm>
   );
@@ -114,6 +118,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                     <p className="mt-0.5 text-xs text-slate-500">
                       {t.impacts.join("/")} impact · {t.events.map((e) => EVENT_LABEL[e]).join(", ")}
                       {t.quietHours.enabled && ` · quiet ${hourLabel(t.quietHours.startHour)}–${hourLabel(t.quietHours.endHour)} ${t.quietHours.tz}`}
+                      {t.push === false ? " · email only" : " · email + push"}
                     </p>
                     {(t.memberUids.length > 0 || t.emails.length > 0) && (
                       <p className="mt-2 text-xs text-slate-500">
