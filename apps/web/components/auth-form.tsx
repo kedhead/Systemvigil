@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   type UserCredential,
 } from "firebase/auth";
 import { clientAuth } from "@/lib/firebase-client";
@@ -17,7 +19,7 @@ function friendly(e: unknown) {
   if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")) return "Email or password is incorrect.";
   if (code.includes("email-already-in-use")) return "That email already has an account. Try signing in.";
   if (code.includes("weak-password")) return "Use at least 6 characters for your password.";
-  if (code.includes("popup-closed")) return "Sign-in was cancelled.";
+  if (code.includes("popup-closed") || code.includes("cancelled-popup")) return "Sign-in was cancelled.";
   return e instanceof Error ? e.message : "Something went wrong.";
 }
 
@@ -34,6 +36,44 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     if (!res.ok) throw new Error("Could not start your session.");
     router.push("/dashboard");
     router.refresh();
+  }
+
+  // Start Firebase Auth as soon as the page loads. On iPhone Safari the popup
+  // must open right after the tap; if Auth (and its hidden iframe) only spins up
+  // on the tap, the popup opens too late and Safari blocks it.
+  // This also finishes a redirect sign-in when we come back from Google.
+  useEffect(() => {
+    const a = clientAuth();
+    getRedirectResult(a)
+      .then((cred) => {
+        if (!cred) return;
+        setBusy(true);
+        return finish(cred);
+      })
+      .catch((e) => {
+        setError(friendly(e));
+        setBusy(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function google() {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    void run(async () => {
+      try {
+        return await signInWithPopup(auth(), provider);
+      } catch (e) {
+        const code = (e as { code?: string })?.code ?? "";
+        // Popup still blocked (strict blockers, in-app browsers): go the redirect
+        // way instead. The page navigates to Google and back, then the effect
+        // above completes the sign-in.
+        if (code.includes("popup-blocked") || code.includes("operation-not-supported")) {
+          await signInWithRedirect(auth(), provider);
+        }
+        throw e;
+      }
+    });
   }
 
   async function run(fn: () => Promise<UserCredential>) {
@@ -74,7 +114,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <button className="btn-primary w-full" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
           </form>
           <div className="my-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
-          <button className="btn-secondary w-full" disabled={busy} onClick={() => run(() => signInWithPopup(auth(), new GoogleAuthProvider()))}>
+          <button className="btn-secondary w-full" disabled={busy} onClick={google}>
             Continue with Google
           </button>
         </div>
