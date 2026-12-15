@@ -68,6 +68,7 @@ One-time console steps:
      --role=roles/storage.objectAdmin
    ```
    The rules deny all direct client access; the app uploads and serves files itself. Set `FIREBASE_STORAGE_BUCKET` only if you use a different bucket.
+9. **Google sign-in on phones (optional hardening):** Google sign-in uses a popup, and falls back to a full-page redirect when a browser blocks the popup. For that redirect to work in Safari, serve the auth handler from our own domain: in Google Cloud console → APIs & Services → Credentials → the **Web client (auto created by Google Service)** → Authorized redirect URIs, add `https://<backend-url>/__/auth/handler`. Then uncomment `AUTH_SAME_ORIGIN` in `apps/web/apphosting.yaml` and let it roll out. (`next.config.ts` already proxies `/__/auth/*` to Firebase.)
 
 ## Tests
 

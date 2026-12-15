@@ -17,3 +17,9 @@ env:
   # - variable: RESEND_API_KEY
   #   secret: resend-api-key
   #   availability: [RUNTIME]
+  # Serve Google sign-in from this domain (needed for the redirect fallback on
+  # Safari). Before turning on, add https://<this domain>/__/auth/handler as an
+  # authorized redirect URI on the OAuth web client (README, Google sign-in).
+  # - variable: AUTH_SAME_ORIGIN
+  #   value: "1"
+  #   availability: [BUILD]
