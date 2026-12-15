@@ -1,9 +1,9 @@
 import { requireSession } from "@/lib/session";
-import { loadComponents } from "@/lib/data";
+import { audienceTeams, loadComponents, loadTeams } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ComponentPicker } from "@/components/component-picker";
-import { NotifyToggle } from "@/components/incident-fields";
+import { AudiencePicker, InternalToggle } from "@/components/audience-picker";
 import { DateRange } from "@/components/date-range";
 import { newMaintenance } from "../actions";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "Schedule maintenance" };
 
 export default async function Page() {
   const s = await requireSession();
-  const { groups, components } = await loadComponents(s);
+  const [{ groups, components }, teams] = await Promise.all([loadComponents(s), loadTeams(s)]);
   return (
     <>
       <PageHeader title="Schedule maintenance" description="Let people know ahead of time. Affected components show “Under maintenance” during the window." />
@@ -32,7 +32,8 @@ export default async function Page() {
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" name="autoStartEnd" defaultChecked className="accent-indigo-600" /> Start and end automatically at the scheduled times
         </label>
-        <NotifyToggle label="Notify subscribers now, and when it starts and ends" />
+        <InternalToggle what="maintenance" />
+        <AudiencePicker teams={audienceTeams(teams, components)} label="Notify now, and again when it starts and ends" />
         <SubmitButton pendingText="Scheduling…">Schedule maintenance</SubmitButton>
       </ActionForm>
     </>

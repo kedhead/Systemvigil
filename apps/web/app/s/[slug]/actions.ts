@@ -9,8 +9,8 @@ export async function subscribe(_: ActionResult, fd: FormData): Promise<ActionRe
     if (str(fd, "website")) return "Check your inbox to confirm."; // honeypot
     const page = await resolveSlug(str(fd, "slug"));
     if (!page) throw new Error("Status page not found");
-    const input = subscribeSchema.parse({ email: str(fd, "email"), componentIds: list(fd, "componentIds") });
-    await requestSubscription(page.orgId, page.pageId, input.email, input.componentIds);
+    const input = subscribeSchema.parse({ email: str(fd, "email"), componentIds: list(fd, "componentIds"), groupIds: list(fd, "groupIds") });
+    await requestSubscription(page.orgId, page.pageId, input.email, input.componentIds, Date.now(), input.groupIds);
     return `Almost done. We sent a confirmation link to ${input.email}.`;
   });
 }

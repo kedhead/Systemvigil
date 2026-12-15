@@ -4,13 +4,14 @@ import { revalidatePath } from "next/cache";
 import { maintenanceInputSchema } from "@systemvigil/core";
 import { createMaintenance, transitionMaintenance } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, bool, list, num, str } from "@/lib/actions-util";
+import { attempt, audienceFrom, bool, list, num, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 export async function newMaintenance(_: ActionResult, fd: FormData): Promise<ActionResult> {
   let id = "";
   const res = await attempt(async () => {
     const s = await requireEditor();
+    const { notify, audience } = audienceFrom(fd);
     const input = maintenanceInputSchema.parse({
       title: str(fd, "title"),
       description: str(fd, "description"),
@@ -18,9 +19,10 @@ export async function newMaintenance(_: ActionResult, fd: FormData): Promise<Act
       scheduledStart: num(fd, "scheduledStart"),
       scheduledEnd: num(fd, "scheduledEnd"),
       autoStartEnd: bool(fd, "autoStartEnd"),
-      notify: bool(fd, "notify"),
+      notify,
+      internal: bool(fd, "internal"),
     });
-    id = await createMaintenance(s.orgId, s.pageId, { ...input, createdBy: s.uid });
+    id = await createMaintenance(s.orgId, s.pageId, { ...input, audience, createdBy: s.uid });
   });
   if (res?.error) return res;
   revalidatePath("/dashboard", "layout");

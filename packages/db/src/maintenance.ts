@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
-import type { IncidentUpdate, Maintenance, MaintenanceStatus } from "@systemvigil/core";
-import { recomputeComponentStatuses } from "./incidents";
-import { notify } from "./notify";
+import type { Audience, IncidentUpdate, Maintenance, MaintenanceStatus } from "@systemvigil/core";
+import { recomputeComponentStatuses, recordAudience } from "./incidents";
+import { audienceRecord, DEFAULT_AUDIENCE, notify } from "./notify";
 import { refs, withId } from "./refs";
 import { rebuildSummary } from "./summary";
 
@@ -14,6 +14,8 @@ export interface CreateMaintenanceInput {
   scheduledEnd: number;
   autoStartEnd: boolean;
   notify: boolean;
+  audience?: Audience;
+  internal?: boolean;
   createdBy?: string;
 }
 
@@ -23,6 +25,8 @@ function fmt(ms: number) {
 
 export async function createMaintenance(orgId: string, pageId: string, input: CreateMaintenanceInput, now = Date.now()) {
   const ref = refs.maintenances(orgId, pageId).doc();
+  const first: IncidentUpdate = { id: randomUUID(), status: "investigating", message: input.description || "Maintenance scheduled.", createdAt: now, createdBy: input.createdBy };
+  const internal = !!input.internal;
   const doc: Omit<Maintenance, "id"> = {
     title: input.title,
     description: input.description,
@@ -31,14 +35,16 @@ export async function createMaintenance(orgId: string, pageId: string, input: Cr
     scheduledStart: input.scheduledStart,
     scheduledEnd: input.scheduledEnd,
     autoStartEnd: input.autoStartEnd,
+    internal,
+    audience: input.notify ? (input.audience ?? DEFAULT_AUDIENCE) : null,
     createdAt: now,
     updatedAt: now,
-    updates: [{ id: randomUUID(), status: "investigating", message: input.description || "Maintenance scheduled.", createdAt: now, createdBy: input.createdBy }],
+    updates: [first],
   };
   await ref.set(doc);
   await rebuildSummary(orgId, pageId, now);
   if (input.notify) {
-    await notify(orgId, pageId, {
+    const result = await notify(orgId, pageId, {
       kind: "maintenance.scheduled",
       impact: "none",
       componentIds: input.componentIds,
@@ -47,7 +53,11 @@ export async function createMaintenance(orgId: string, pageId: string, input: Cr
       badge: "Scheduled",
       path: `/maintenance/${ref.id}`,
       refId: ref.id,
+      audience: input.audience ?? DEFAULT_AUDIENCE,
+      internal,
+      dashboardPath: `/dashboard/maintenance/${ref.id}`,
     }, now);
+    await recordAudience(ref, first.id, audienceRecord(result));
   }
   return ref.id;
 }
@@ -63,7 +73,7 @@ export async function transitionMaintenance(
   pageId: string,
   id: string,
   action: "start" | "complete" | "cancel",
-  opts: { notify: boolean; message?: string; createdBy?: string },
+  opts: { notify: boolean; message?: string; createdBy?: string; audience?: Audience },
   now = Date.now(),
 ) {
   const ref = refs.maintenances(orgId, pageId).doc(id);
@@ -83,8 +93,10 @@ export async function transitionMaintenance(
   await ref.update({ status: t.to, updatedAt: now, updates: FieldValue.arrayUnion(update) });
   await recomputeComponentStatuses(orgId, pageId, m.componentIds);
   await rebuildSummary(orgId, pageId, now);
-  if (opts.notify && action !== "cancel") {
-    await notify(orgId, pageId, {
+  // Start and end follow the audience chosen when the maintenance was scheduled.
+  const audience = opts.audience ?? (m.audience === undefined ? DEFAULT_AUDIENCE : m.audience);
+  if (opts.notify && audience && action !== "cancel") {
+    const result = await notify(orgId, pageId, {
       kind: action === "start" ? "maintenance.started" : "maintenance.completed",
       impact: "none",
       componentIds: m.componentIds,
@@ -93,7 +105,11 @@ export async function transitionMaintenance(
       badge: action === "start" ? "In progress" : "Completed",
       path: `/maintenance/${id}`,
       refId: id,
+      audience,
+      internal: !!m.internal,
+      dashboardPath: `/dashboard/maintenance/${id}`,
     }, now);
+    await recordAudience(ref, update.id, audienceRecord(result));
   }
   return true;
 }

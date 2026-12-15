@@ -28,7 +28,7 @@ export async function rebuildSummary(orgId: string, pageId: string, now = Date.n
   const comps = compsSnap.docs.map((d) => withId<Component>(d));
   const days = lastNDays(90, now);
 
-  const maints = maintSnap.docs.map((d) => withId<Maintenance>(d));
+  const maints = maintSnap.docs.map((d) => withId<Maintenance>(d)).filter((m) => !m.internal);
   const summary: PageSummary = {
     page: { id: page.id, name: page.name, slug: page.slug, homepageUrl: page.homepageUrl, branding: page.branding },
     overall: overallStatus(comps.map((c) => c.status)),
@@ -42,7 +42,7 @@ export async function rebuildSummary(orgId: string, pageId: string, now = Date.n
       order: c.order,
       uptime: days.map((d) => c.recentUptime?.[d] ?? { date: d, totalMinutes: 0, degradedMinutes: 0, partialMinutes: 0, majorMinutes: 0, maintenanceMinutes: 0 }),
     })),
-    activeIncidents: incSnap.docs.map((d) => withId<Incident>(d)).sort((a, b) => b.createdAt - a.createdAt),
+    activeIncidents: incSnap.docs.map((d) => withId<Incident>(d)).filter((i) => !i.internal).sort((a, b) => b.createdAt - a.createdAt),
     activeMaintenances: maints.filter((m) => m.status === "in_progress").sort((a, b) => a.scheduledStart - b.scheduledStart),
     upcomingMaintenances: maints.filter((m) => m.status === "scheduled").sort((a, b) => a.scheduledStart - b.scheduledStart),
     updatedAt: now,

@@ -12,6 +12,7 @@ const NAV = [
   ["/dashboard/maintenance", "Maintenance"],
   ["/dashboard/monitors", "Uptime checks"],
   ["/dashboard/subscribers", "Subscribers"],
+  ["/dashboard/teams", "Teams"],
   ["/dashboard/alerts", "My alerts"],
   ["/dashboard/settings", "Page settings"],
 ] as const;

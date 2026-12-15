@@ -15,6 +15,7 @@ export default async function MaintenancePage({ params }: { params: Promise<{ sl
   const snap = await refs.maintenances(orgId, pageId).doc(id).get();
   if (!snap.exists) notFound();
   const m = withId<Maintenance>(snap);
+  if (m.internal) notFound();
   const names = summary.components.filter((c) => m.componentIds.includes(c.id)).map((c) => c.name);
   return (
     <article>

@@ -26,6 +26,7 @@ export default async function Page() {
                     <div className="truncate font-medium">{m.title}</div>
                     <div className="text-xs text-slate-500">{fmtDateTime(m.scheduledStart)} → {fmtDateTime(m.scheduledEnd)}</div>
                   </div>
+                  {m.internal && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">internal</span>}
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[m.status]}`}>{m.status.replace("_", " ")}</span>
                 </Link>
               </li>

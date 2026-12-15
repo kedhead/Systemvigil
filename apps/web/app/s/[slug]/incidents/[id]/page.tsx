@@ -14,6 +14,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ slug:
   const snap = await refs.incidents(orgId, pageId).doc(id).get();
   if (!snap.exists) notFound();
   const i = withId<Incident>(snap);
+  if (i.internal) notFound();
   const names = summary.components.filter((c) => i.componentIds.includes(c.id)).map((c) => c.name);
   return (
     <article>

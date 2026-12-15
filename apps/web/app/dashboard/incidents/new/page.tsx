@@ -1,16 +1,17 @@
 import { requireSession } from "@/lib/session";
-import { loadComponents } from "@/lib/data";
+import { audienceTeams, loadComponents, loadTeams } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ComponentPicker } from "@/components/component-picker";
-import { ComponentStatusSelect, ImpactSelect, IncidentStatusRadios, NotifyToggle } from "@/components/incident-fields";
+import { ComponentStatusSelect, ImpactSelect, IncidentStatusRadios } from "@/components/incident-fields";
+import { AudiencePicker, InternalToggle } from "@/components/audience-picker";
 import { newIncident } from "../actions";
 
 export const metadata = { title: "New incident" };
 
 export default async function Page() {
   const s = await requireSession();
-  const { groups, components } = await loadComponents(s);
+  const [{ groups, components }, teams] = await Promise.all([loadComponents(s), loadTeams(s)]);
   return (
     <>
       <PageHeader title="Report an incident" description="This shows up on your status page right away." />
@@ -42,7 +43,8 @@ export default async function Page() {
           <span className="label">Affected components</span>
           <ComponentPicker groups={groups} components={components} />
         </div>
-        <NotifyToggle />
+        <InternalToggle what="incident" />
+        <AudiencePicker teams={audienceTeams(teams, components)} />
         <SubmitButton pendingText="Publishing…">Publish incident</SubmitButton>
       </ActionForm>
     </>

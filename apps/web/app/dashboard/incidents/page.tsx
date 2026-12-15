@@ -20,6 +20,7 @@ function List({ items, empty }: { items: Incident[]; empty: string }) {
                 {i.status} · started {timeAgo(i.createdAt)}{i.autoCreatedByMonitorId ? " · opened by uptime check" : ""}
               </div>
             </div>
+            {i.internal && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">internal</span>}
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${IMPACT_COLORS[i.impact]}`}>{i.impact}</span>
           </Link>
         </li>

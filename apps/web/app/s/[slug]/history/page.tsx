@@ -16,8 +16,8 @@ export default async function History({ params }: { params: Promise<{ slug: stri
   ]);
   type Item = { kind: "incident" | "maintenance"; id: string; title: string; at: number; status: string; detail: string };
   const items: Item[] = [
-    ...inc.docs.map((d) => withId<Incident>(d)).map((i) => ({ kind: "incident" as const, id: i.id, title: i.title, at: i.createdAt, status: i.status, detail: `${i.impact} impact` })),
-    ...maint.docs.map((d) => withId<Maintenance>(d)).filter((m) => m.status !== "cancelled").map((m) => ({ kind: "maintenance" as const, id: m.id, title: m.title, at: m.scheduledStart, status: m.status.replace("_", " "), detail: "maintenance" })),
+    ...inc.docs.map((d) => withId<Incident>(d)).filter((i) => !i.internal).map((i) => ({ kind: "incident" as const, id: i.id, title: i.title, at: i.createdAt, status: i.status, detail: `${i.impact} impact` })),
+    ...maint.docs.map((d) => withId<Maintenance>(d)).filter((m) => m.status !== "cancelled" && !m.internal).map((m) => ({ kind: "maintenance" as const, id: m.id, title: m.title, at: m.scheduledStart, status: m.status.replace("_", " "), detail: "maintenance" })),
   ].sort((a, b) => b.at - a.at);
   const byMonth = new Map<string, Item[]>();
   for (const it of items) {

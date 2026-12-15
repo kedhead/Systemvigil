@@ -1,14 +1,17 @@
 import { Timestamp } from "firebase-admin/firestore";
 import {
-  componentsMatch,
-  ruleMatches,
+  planRecipients,
   type AlertRule,
+  type Audience,
+  type AudienceRecord,
   type Component,
   type EventKind,
   type IncidentImpact,
   type Member,
   type Page,
+  type Recipient,
   type Subscriber,
+  type Team,
 } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail, type EmailMessage } from "./email";
@@ -25,6 +28,12 @@ export interface NotifyEvent {
   /** Path on the public page, e.g. /incidents/abc. */
   path: string;
   refId: string;
+  /** Who to tell. Defaults to subscribers + auto-matched teams. */
+  audience?: Audience;
+  /** Internal-only incident or maintenance: never reaches subscribers. */
+  internal?: boolean;
+  /** Dashboard path for team emails, e.g. /dashboard/incidents/abc. */
+  dashboardPath?: string;
 }
 
 const HEADINGS: Record<EventKind, string> = {
@@ -45,78 +54,91 @@ async function pool<T>(items: T[], size: number, fn: (t: T) => Promise<void>) {
   );
 }
 
+export const DEFAULT_AUDIENCE: Audience = { subscribers: true, teams: "auto" };
+
 /**
- * Fan a page event out to confirmed email subscribers and to team members
- * whose alert rules match. Push (FCM) is logged as pending until the mobile
- * app lands. POC runs inline; MVP moves the fan-out to Cloud Tasks.
+ * Fan a page event out to personal alert rules, teams and confirmed public
+ * subscribers, one email per address. Push (FCM) is logged as pending until
+ * the mobile app lands. POC runs inline; MVP moves the fan-out to Cloud Tasks.
  */
-export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()) {
-  const [pageSnap, compsSnap, subsSnap, rulesSnap, membersSnap] = await Promise.all([
+export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushPending: number }> {
+  const audience = event.audience ?? DEFAULT_AUDIENCE;
+  const wantSubs = audience.subscribers && !event.internal;
+  const [pageSnap, compsSnap, subsSnap, rulesSnap, membersSnap, teamsSnap] = await Promise.all([
     refs.page(orgId, pageId).get(),
     refs.components(orgId, pageId).get(),
-    refs.subscribers(orgId, pageId).where("confirmed", "==", true).get(),
+    wantSubs ? refs.subscribers(orgId, pageId).where("confirmed", "==", true).get() : null,
     firestore().collectionGroup("alertRules").where("orgId", "==", orgId).get(),
     refs.members(orgId).get(),
+    refs.teams(orgId).get(),
   ]);
   const page = withId<Page>(pageSnap);
-  const compNames = new Map(compsSnap.docs.map((d) => [d.id, (d.data() as Component).name]));
+  const comps = compsSnap.docs.map((d) => withId<Component>(d));
+  const compNames = new Map(comps.map((c) => [c.id, c.name]));
+  const groupOf = new Map(comps.map((c) => [c.id, c.groupId ?? null]));
+  const members = new Map(membersSnap.docs.map((d) => [d.id, d.data() as Member]));
+
+  const plan = planRecipients({
+    event: { kind: event.kind, impact: event.impact, componentIds: event.componentIds },
+    audience,
+    internal: event.internal,
+    subscribers: subsSnap ? subsSnap.docs.map((d) => withId<Subscriber>(d)) : [],
+    teams: teamsSnap.docs.map((d) => withId<Team>(d)),
+    rules: rulesSnap.docs.map((d) => withId<AlertRule>(d)),
+    members,
+    groupOf,
+    now,
+  });
+
   const affected = event.componentIds.map((id) => compNames.get(id)).filter(Boolean) as string[];
   const publicUrl = appUrl(`/s/${page.slug}${event.path}`);
-  const heading = `${HEADINGS[event.kind]}: ${event.title}`;
+  const dashUrl = appUrl(event.dashboardPath ?? "/dashboard");
+  const heading = `${event.internal ? "[Internal] " : ""}${HEADINGS[event.kind]}: ${event.title}`;
   const affectedLine = affected.length ? `Affected: ${affected.join(", ")}` : "";
 
-  const messages: Array<{ msg: EmailMessage; audience: "subscriber" | "team"; recipientId: string }> = [];
-
-  // Subscribers
-  for (const doc of subsSnap.docs) {
-    const sub = withId<Subscriber>(doc);
-    if (!componentsMatch(sub.componentIds, event.componentIds)) continue;
-    const unsubscribeUrl = appUrl(`/s/${page.slug}/unsubscribe?id=${sub.id}&t=${sub.token}`);
-    const { html, text } = renderEmail({
-      brandColor: page.branding.brandColor,
-      pageName: page.name,
-      heading,
-      badge: event.badge,
-      paragraphs: [event.message, affectedLine].filter(Boolean),
-      cta: { label: "View status page", url: publicUrl },
-      footer: `You're subscribed to ${page.name} status updates.`,
-      unsubscribeUrl,
-    });
-    const oneClickUnsubscribeUrl = appUrl(`/s/${page.slug}/unsubscribe/one-click?id=${sub.id}&t=${sub.token}`);
-    messages.push({ msg: { to: sub.target, subject: `[${page.name}] ${heading}`, html, text, oneClickUnsubscribeUrl }, audience: "subscriber", recipientId: sub.id });
-  }
-
-  // Team alert rules (one email per member even if several rules match)
-  const members = new Map(membersSnap.docs.map((d) => [d.id, d.data() as Member]));
-  const alertEvent = { kind: event.kind, impact: event.impact, componentIds: event.componentIds };
-  const pushPending = new Set<string>();
-  const emailed = new Set<string>();
-  for (const doc of rulesSnap.docs) {
-    const rule = withId<AlertRule>(doc);
-    const member = members.get(rule.uid);
-    if (!member) continue;
-    if (!emailed.has(rule.uid) && ruleMatches(rule, alertEvent, "email", now)) {
-      emailed.add(rule.uid);
+  const toMessage = (r: Recipient): EmailMessage => {
+    if (r.kind === "subscriber") {
+      const unsubscribeUrl = appUrl(`/s/${page.slug}/unsubscribe?id=${r.subscriberId}&t=${r.subscriberToken}`);
       const { html, text } = renderEmail({
         brandColor: page.branding.brandColor,
-        pageName: `${page.name} · team alert`,
+        pageName: page.name,
         heading,
-        badge: `${event.badge} · impact ${event.impact}`,
-        paragraphs: [event.message, affectedLine, `Matched your alert rule "${rule.name}".`].filter(Boolean),
-        cta: { label: "Open dashboard", url: appUrl("/dashboard") },
-        footer: "Manage your alert rules in System Vigil under Alerts.",
+        badge: event.badge,
+        paragraphs: [event.message, affectedLine].filter(Boolean),
+        cta: { label: "View status page", url: publicUrl },
+        footer: `You're subscribed to ${page.name} status updates.`,
+        unsubscribeUrl,
       });
-      messages.push({ msg: { to: member.email, subject: `[Alert] ${heading}`, html, text }, audience: "team", recipientId: rule.uid });
+      const oneClickUnsubscribeUrl = appUrl(`/s/${page.slug}/unsubscribe/one-click?id=${r.subscriberId}&t=${r.subscriberToken}`);
+      return { to: r.email, subject: `[${page.name}] ${heading}`, html, text, oneClickUnsubscribeUrl };
     }
-    if (ruleMatches(rule, alertEvent, "push", now)) pushPending.add(rule.uid);
-  }
+    const why = r.kind === "personal" ? `Matched your alert rule "${r.ruleName}".` : `Sent to you as part of the ${r.teamName} team.`;
+    const footer = r.kind === "personal"
+      ? "Manage your alert rules in System Vigil under My alerts."
+      : r.uid
+        ? "Mute this team for yourself in System Vigil under Teams."
+        : `You're on the ${r.teamName} list in System Vigil. Ask an admin to remove you.`;
+    const { html, text } = renderEmail({
+      brandColor: page.branding.brandColor,
+      pageName: r.kind === "team" ? `${page.name} · ${r.teamName}` : `${page.name} · team alert`,
+      heading,
+      badge: `${event.badge} · impact ${event.impact}`,
+      paragraphs: [event.message, affectedLine, why].filter(Boolean),
+      // Plain-email team recipients may have no login, so point them at the public page unless the event is internal.
+      cta: r.uid || event.internal ? { label: "Open dashboard", url: dashUrl } : { label: "View status page", url: publicUrl },
+      footer,
+    });
+    const tag = r.kind === "team" ? r.teamName : "Alert";
+    return { to: r.email, subject: `[${tag}] ${heading}`, html, text };
+  };
 
   const mailer = getMailer();
   const log = firestore().batch();
   const expiresAt = Timestamp.fromMillis(now + 90 * 86_400_000);
   let sent = 0;
   let failed = 0;
-  await pool(messages, 8, async ({ msg, audience, recipientId }) => {
+  await pool(plan.emails, 8, async (r) => {
+    const msg = toMessage(r);
     let status = "sent";
     let error: string | null = null;
     try {
@@ -128,14 +150,29 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
       error = e instanceof Error ? e.message : String(e);
     }
     log.set(refs.notifications().doc(), {
-      orgId, pageId, kind: event.kind, refId: event.refId, channel: "email", audience, recipientId, to: msg.to, status, error, createdAt: now, expiresAt,
+      orgId, pageId, kind: event.kind, refId: event.refId, channel: "email",
+      audience: r.kind === "subscriber" ? "subscriber" : "team", via: r.kind, teamId: r.teamId ?? null,
+      recipientId: r.subscriberId ?? r.uid ?? r.email, to: r.email, status, error, createdAt: now, expiresAt,
     });
   });
-  for (const uid of pushPending) {
+  for (const uid of plan.pushUids) {
     log.set(refs.notifications().doc(), {
-      orgId, pageId, kind: event.kind, refId: event.refId, channel: "push", audience: "team", recipientId: uid, status: "pending_app", error: null, createdAt: now, expiresAt,
+      orgId, pageId, kind: event.kind, refId: event.refId, channel: "push", audience: "team", via: "personal", recipientId: uid, status: "pending_app", error: null, createdAt: now, expiresAt,
     });
   }
   await log.commit();
-  return { sent, failed, pushPending: pushPending.size };
+  return {
+    subscribers: wantSubs,
+    teams: audience.teams,
+    notifiedTeams: plan.teamNames,
+    recipientCount: plan.emails.length,
+    sent,
+    failed,
+    pushPending: plan.pushUids.length,
+  };
+}
+
+/** The part of a notify() result that's stored on the update. */
+export function audienceRecord(r: Awaited<ReturnType<typeof notify>>): AudienceRecord {
+  return { subscribers: r.subscribers, teams: r.teams, notifiedTeams: r.notifiedTeams, recipientCount: r.recipientCount };
 }

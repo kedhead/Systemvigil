@@ -41,16 +41,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <Link href="/dashboard/maintenance" className="text-sm text-slate-500 hover:text-slate-900">← Maintenance</Link>
       <div className="mb-6 mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{m.title}</h1>
+        {m.internal && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">internal only</span>}
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[m.status]}`}>{m.status.replace("_", " ")}</span>
       </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <section className="card p-6">
           <h2 className="mb-5 font-semibold">Timeline</h2>
-          <Timeline updates={m.updates} labels={LABELS} />
+          <Timeline updates={m.updates} labels={LABELS} showAudience />
         </section>
         <aside className="card h-fit space-y-3 p-5 text-sm">
           <div><div className="text-slate-500">Window</div>{fmtDateTime(m.scheduledStart)} → {fmtDateTime(m.scheduledEnd)}</div>
           <div><div className="text-slate-500">Affected</div>{names.join(", ") || "No specific components"}</div>
+          <div><div className="text-slate-500">Notifications</div>{m.audience === null ? "Off" : m.audience ? [m.audience.subscribers && !m.internal ? "Subscribers" : null, m.audience.teams === "auto" ? "matching teams" : `${m.audience.teams.length} picked team(s)`].filter(Boolean).join(" + ") : "Subscribers + matching teams"}</div>
           <div><div className="text-slate-500">Automation</div>{m.autoStartEnd ? "Starts and ends automatically" : "Manual"}</div>
           <div className="flex flex-wrap gap-2 pt-2">
             {m.status === "scheduled" && <ActionButton id={m.id} action="start">Start now</ActionButton>}
