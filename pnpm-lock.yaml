@@ -32,6 +32,9 @@ importers:
       '@tiptap/extension-placeholder':
         specifier: 3.35.2
         version: 3.35.2(@tiptap/extensions@3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2))
+      '@tiptap/extension-text-style':
+        specifier: 3.35.2
+        version: 3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))
       '@tiptap/pm':
         specifier: 3.35.2
         version: 3.35.2
@@ -1623,6 +1626,11 @@ packages:
 
   '@tiptap/extension-strike@3.35.2':
     resolution: {integrity: sha512-lDdhjOIUuCEYbSEZp6O0IbqI7N0HXTlY4ttFCB93u8z1hEBdyv0AF0UIJ9YDYHecpgxT5g80nEdcpr4hF9vp1w==}
+    peerDependencies:
+      '@tiptap/core': 3.35.2
+
+  '@tiptap/extension-text-style@3.35.2':
+    resolution: {integrity: sha512-hHu3ICkASNIQF8qxtd1L5mBXfZmLqDShcEY5T1AUnVVZwT7sWRGlv640C8qaVfdX07/YFDwWi4PgRP0HLR+F2A==}
     peerDependencies:
       '@tiptap/core': 3.35.2
 
@@ -5663,6 +5671,10 @@ snapshots:
       '@tiptap/extensions': 3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)
 
   '@tiptap/extension-strike@3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))':
+    dependencies:
+      '@tiptap/core': 3.35.2(@tiptap/pm@3.35.2)
+
+  '@tiptap/extension-text-style@3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))':
     dependencies:
       '@tiptap/core': 3.35.2(@tiptap/pm@3.35.2)
 

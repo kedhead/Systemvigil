@@ -109,6 +109,41 @@ const EMAIL = {
   img: "display:block;max-width:100%;height:auto;border-radius:8px;margin:0 0 14px",
 };
 
+/** Preset text colours offered in the editor. Any hex colour is accepted when rendering. */
+export const TEXT_COLORS = [
+  { name: "Red", value: "#dc2626" },
+  { name: "Orange", value: "#ea580c" },
+  { name: "Amber", value: "#d97706" },
+  { name: "Green", value: "#16a34a" },
+  { name: "Teal", value: "#0d9488" },
+  { name: "Blue", value: "#2563eb" },
+  { name: "Indigo", value: "#4f46e5" },
+  { name: "Purple", value: "#9333ea" },
+  { name: "Pink", value: "#db2777" },
+  { name: "Gray", value: "#64748b" },
+] as const;
+
+/**
+ * Normalise a colour from the editor to "#rrggbb", or null if it isn't a
+ * plain hex or rgb() colour. This is what keeps style attributes safe: only
+ * this exact shape ever reaches the HTML.
+ */
+export function safeColor(c: unknown): string | null {
+  if (typeof c !== "string") return null;
+  const v = c.trim().toLowerCase();
+  let m = /^#([0-9a-f]{3})$/.exec(v);
+  if (m) return `#${[...m[1]!].map((x) => x + x).join("")}`;
+  m = /^#([0-9a-f]{6})$/.exec(v);
+  if (m) return `#${m[1]}`;
+  const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*[\d.]+\s*)?\)$/.exec(v);
+  if (rgb) {
+    const parts = rgb.slice(1, 4).map(Number);
+    if (parts.some((n) => n > 255)) return null;
+    return `#${parts.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  }
+  return null;
+}
+
 function renderMarks(text: string, marks: RichMark[] | undefined, o: RenderOptions): string {
   let out = esc(text);
   for (const m of marks ?? []) {
@@ -124,6 +159,12 @@ function renderMarks(text: string, marks: RichMark[] | undefined, o: RenderOptio
           const style = o.mode === "email" ? ` style="color:${o.linkColor ?? "#4f46e5"};text-decoration:underline"` : "";
           out = `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer nofollow"${style}>${out}</a>`;
         }
+        break;
+      }
+      case "textStyle": {
+        // Inline style works on the page and in every email client.
+        const color = safeColor(m.attrs?.color);
+        if (color) out = `<span style="color:${color}">${out}</span>`;
         break;
       }
       // Unknown marks are dropped, keeping the text.

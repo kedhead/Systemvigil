@@ -273,10 +273,16 @@ export interface Team {
   updatedAt: number;
 }
 
-/** A saved starting point for an incident or maintenance post. */
+/**
+ * Saved wording. "incident" and "maintenance" start a new post; "update" fills
+ * the "Post an update" box on an open incident.
+ */
+export const TEMPLATE_KINDS = ["incident", "update", "maintenance"] as const;
+export type TemplateKind = (typeof TEMPLATE_KINDS)[number];
+
 export interface Template {
   id: string;
-  kind: "incident" | "maintenance";
+  kind: TemplateKind;
   name: string;
   title: string;
   body: RichDoc;

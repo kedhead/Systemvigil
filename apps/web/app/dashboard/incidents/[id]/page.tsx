@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { refs, withId } from "@systemvigil/db";
+import { getTemplate, listTemplates, refs, withId } from "@systemvigil/db";
 import type { Incident } from "@systemvigil/core";
 import { requireSession } from "@/lib/session";
 import { audienceTeams, loadComponents, loadPage, loadTeams } from "@/lib/data";
@@ -14,13 +14,16 @@ import { deleteIncident, postUpdate } from "../actions";
 
 export const metadata = { title: "Incident" };
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ template?: string }> }) {
+  const [{ id }, { template: templateId }] = await Promise.all([params, searchParams]);
   const s = await requireSession();
   const snap = await refs.incidents(s.orgId, s.pageId).doc(id).get();
   if (!snap.exists) notFound();
   const incident = withId<Incident>(snap);
-  const [{ components }, teams, page] = await Promise.all([loadComponents(s), loadTeams(s), loadPage(s)]);
+  const [{ components }, teams, page, templates, picked] = await Promise.all([
+    loadComponents(s), loadTeams(s), loadPage(s), listTemplates(s.orgId, "update"), getTemplate(s.orgId, templateId ?? ""),
+  ]);
+  const template = picked?.kind === "update" ? picked : null;
   const names = components.filter((c) => incident.componentIds.includes(c.id)).map((c) => c.name);
   const resolved = incident.status === "resolved";
   return (
@@ -37,12 +40,20 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           {!resolved && (
             <section className="card p-5">
               <h2 className="mb-4 font-semibold">Post an update</h2>
-              <ActionForm action={postUpdate} className="space-y-4" resetOnSuccess>
+              <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-slate-500">Use a template:</span>
+                {templates.map((t) => (
+                  <Link key={t.id} scroll={false} href={`/dashboard/incidents/${incident.id}?template=${t.id}`} className={`rounded-full border px-3 py-1 ${t.id === template?.id ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 hover:border-slate-300"}`}>{t.name}</Link>
+                ))}
+                {template && <Link scroll={false} href={`/dashboard/incidents/${incident.id}`} className="text-xs text-slate-400 hover:text-slate-700">Clear</Link>}
+                {templates.length === 0 && <Link href="/dashboard/templates" className="text-xs text-indigo-600 hover:underline">Save one for updates you post often</Link>}
+              </div>
+              <ActionForm key={template?.id ?? "blank"} action={postUpdate} className="space-y-4" resetOnSuccess>
                 <input type="hidden" name="id" value={incident.id} />
-                <IncidentStatusRadios value={incident.status} />
-                <RichEditor name="body" slug={page.slug} placeholder="What's changed?" />
+                <IncidentStatusRadios value={template?.status ?? incident.status} />
+                <RichEditor name="body" slug={page.slug} initial={template?.body} placeholder="What's changed?" />
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <ImpactSelect value={incident.impact} />
+                  <ImpactSelect value={template?.impact ?? incident.impact} />
                   <ComponentStatusSelect value={incident.componentStatus} />
                 </div>
                 <AudiencePicker teams={audienceTeams(teams, components)} fixedComponentIds={incident.componentIds} internal={!!incident.internal} />

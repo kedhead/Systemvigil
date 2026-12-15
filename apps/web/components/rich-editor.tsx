@@ -4,7 +4,8 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES, ATTACHMENTS_PER_UPDATE, formatBytes, isImageType, type Attachment, type RichDoc } from "@systemvigil/core";
+import { Color, TextStyle } from "@tiptap/extension-text-style";
+import { ATTACHMENT_MAX_BYTES, TEXT_COLORS, ATTACHMENT_TYPES, ATTACHMENTS_PER_UPDATE, formatBytes, isImageType, type Attachment, type RichDoc } from "@systemvigil/core";
 
 /** Images carry the attachment id; the renderer builds the URL from it. */
 const AttachmentImage = Image.extend({
@@ -37,9 +38,11 @@ function Toolbar({ editor, onImage, onFile, uploading, allowFiles }: { editor: E
       bold: e.isActive("bold"), italic: e.isActive("italic"), underline: e.isActive("underline"), strike: e.isActive("strike"),
       h: e.isActive("heading", { level: 3 }), ul: e.isActive("bulletList"), ol: e.isActive("orderedList"), quote: e.isActive("blockquote"),
       code: e.isActive("code"), link: e.isActive("link"), href: (e.getAttributes("link").href as string | undefined) ?? "",
+      color: (e.getAttributes("textStyle").color as string | undefined) ?? "",
     }),
   });
   const [linking, setLinking] = useState(false);
+  const [coloring, setColoring] = useState(false);
   const [href, setHref] = useState("");
   const c = () => editor.chain().focus();
   const applyLink = () => {
@@ -55,13 +58,19 @@ function Toolbar({ editor, onImage, onFile, uploading, allowFiles }: { editor: E
         <Btn label="Italic (Ctrl+I)" active={s.italic} on={() => c().toggleItalic().run()}><i>I</i></Btn>
         <Btn label="Underline (Ctrl+U)" active={s.underline} on={() => c().toggleUnderline().run()}><u>U</u></Btn>
         <Btn label="Strikethrough" active={s.strike} on={() => c().toggleStrike().run()}><s>S</s></Btn>
+        <Btn label="Text color" active={coloring} on={() => { setColoring((x) => !x); setLinking(false); }}>
+          <span className="flex flex-col items-center leading-none">
+            <span className="font-semibold">A</span>
+            <span className="mt-0.5 h-1 w-4 rounded-sm" style={{ background: s.color || "#334155" }} />
+          </span>
+        </Btn>
         <span className="mx-1 h-5 w-px bg-slate-200" />
         <Btn label="Heading" active={s.h} on={() => c().toggleHeading({ level: 3 }).run()}><span className="font-semibold">H</span></Btn>
         <Btn label="Bulleted list" active={s.ul} on={() => c().toggleBulletList().run()}>•≡</Btn>
         <Btn label="Numbered list" active={s.ol} on={() => c().toggleOrderedList().run()}>1≡</Btn>
         <Btn label="Quote" active={s.quote} on={() => c().toggleBlockquote().run()}>❝</Btn>
         <Btn label="Code" active={s.code} on={() => c().toggleCode().run()}><span className="font-mono text-xs">{"</>"}</span></Btn>
-        <Btn label="Link" active={s.link} on={() => { setHref(s.href); setLinking((x) => !x); }}>🔗</Btn>
+        <Btn label="Link" active={s.link} on={() => { setHref(s.href); setLinking((x) => !x); setColoring(false); }}>🔗</Btn>
         {allowFiles && (
           <>
             <span className="mx-1 h-5 w-px bg-slate-200" />
@@ -71,6 +80,43 @@ function Toolbar({ editor, onImage, onFile, uploading, allowFiles }: { editor: E
         )}
         {uploading && <span className="ml-1 text-xs text-slate-500">Uploading…</span>}
       </div>
+      {coloring && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 px-2 py-1.5">
+          <button
+            type="button"
+            title="Default"
+            aria-label="Default color"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { c().unsetColor().removeEmptyTextStyle().run(); setColoring(false); }}
+            className={`flex h-6 items-center rounded-md border px-2 text-xs ${!s.color ? "border-indigo-500 text-indigo-700" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}
+          >
+            Default
+          </button>
+          {TEXT_COLORS.map((col) => (
+            <button
+              key={col.value}
+              type="button"
+              title={col.name}
+              aria-label={col.name}
+              aria-pressed={s.color.toLowerCase() === col.value}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { c().setColor(col.value).run(); setColoring(false); }}
+              className={`h-6 w-6 rounded-full ring-offset-1 transition hover:scale-110 ${s.color.toLowerCase() === col.value ? "ring-2 ring-slate-700" : ""}`}
+              style={{ background: col.value }}
+            />
+          ))}
+          <label title="Custom color" className="relative ml-1 flex h-6 cursor-pointer items-center gap-1 rounded-md border border-slate-200 px-2 text-xs text-slate-600 hover:border-slate-300">
+            <span className="h-3 w-3 rounded-full" style={{ background: "conic-gradient(red, yellow, lime, aqua, blue, magenta, red)" }} />
+            Custom
+            <input
+              type="color"
+              className="absolute inset-0 cursor-pointer opacity-0"
+              value={/^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#334155"}
+              onChange={(e) => editor.chain().setColor(e.target.value).run()}
+            />
+          </label>
+        </div>
+      )}
       {linking && (
         <div className="flex items-center gap-2 border-t border-slate-200 px-2 py-1.5">
           <input
@@ -126,6 +172,8 @@ export function RichEditor({
       StarterKit.configure({ heading: { levels: [3] }, link: { openOnClick: false, autolink: true, defaultProtocol: "https" } }),
       AttachmentImage.configure({ inline: false }),
       Placeholder.configure({ placeholder }),
+      TextStyle,
+      Color,
     ],
     content: initial ?? "",
     editorProps: { attributes: { class: `tiptap px-3 py-2.5 text-sm ${minHeight}` } },
@@ -212,7 +260,7 @@ export function RichEditor({
         </ul>
       )}
       {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
-      {allowFiles && <p className="mt-1 text-xs text-slate-400">Formatting and images show on the status page and in emails. Files are sent as download links.</p>}
+      {allowFiles && <p className="mt-1 text-xs text-slate-400">Formatting, colors and images show on the status page and in emails. Files are sent as download links.</p>}
     </div>
   );
 }
