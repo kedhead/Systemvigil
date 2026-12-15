@@ -6,7 +6,7 @@ Expo (React Native) app for iPhone and Android: live status, incident details, a
 
 1. **Firebase apps:** Firebase console → `systemvigil-61416` → Project settings → Add app → iOS and Android, both `com.systemvigil.app`. Save `GoogleService-Info.plist` and `google-services.json` into `apps/mobile/firebase/`.
 2. **Sign-in providers:** Authentication → Sign-in method → enable **Apple** (Google and Email are already on). For Android Google sign-in, add your SHA-1 fingerprints to the Android app in Firebase (EAS prints them: `eas credentials`).
-3. **Expo:** create a free account at expo.dev, then from `apps/mobile`: `npx eas-cli login` and `npx eas-cli init` (adds the project id).
+3. **Expo:** the project is `paintpile/systemvigil` on expo.dev. Its project ID goes in `EAS_PROJECT_ID` in `app.config.ts`. From `apps/mobile`, run `npx eas-cli login` once.
 
 ## Build and run
 

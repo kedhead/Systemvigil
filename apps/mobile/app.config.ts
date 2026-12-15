@@ -36,9 +36,13 @@ function googleWebClientId(): string {
   return "";
 }
 
+/** Expo project "systemvigil" on the "paintpile" account (expo.dev → project → Overview shows the ID). */
+const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID ?? "";
+
 const config: ExpoConfig = {
   name: "System Vigil",
   slug: "systemvigil",
+  owner: "paintpile",
   scheme: "systemvigil",
   version: "0.1.0",
   orientation: "portrait",
@@ -74,6 +78,7 @@ const config: ExpoConfig = {
   ],
   experiments: { typedRoutes: true },
   extra: {
+    ...(EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {}),
     googleWebClientId: googleWebClientId(),
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://systemvigil--systemvigil-61416.us-east4.hosted.app",
   },
