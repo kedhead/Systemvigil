@@ -1,0 +1,13 @@
+node_modules
+.next
+dist
+.env
+.env.local
+*.log
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase
+next-env.d.ts
+*.tsbuildinfo
+.turbo

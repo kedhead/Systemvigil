@@ -1,0 +1,23 @@
+{
+  "name": "@systemvigil/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "echo 'db: covered by e2e'",
+    "seed": "tsx src/seed.ts"
+  },
+  "dependencies": {
+    "@systemvigil/core": "workspace:*",
+    "firebase-admin": "^14.6.0",
+    "resend": "^6.44.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3"
+  }
+}

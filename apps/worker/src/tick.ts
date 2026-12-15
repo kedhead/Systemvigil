@@ -1,0 +1,166 @@
+import { Timestamp } from "firebase-admin/firestore";
+import {
+  addMinutes,
+  dayKey,
+  emptyDay,
+  evaluateCheck,
+  trimRecent,
+  type Component,
+  type Maintenance,
+  type Monitor,
+} from "@systemvigil/core";
+import {
+  addIncidentUpdate,
+  createIncident,
+  firestore,
+  rebuildSummary,
+  recomputeComponentStatuses,
+  refs,
+  transitionMaintenance,
+  withId,
+} from "@systemvigil/db";
+import { runHttpCheck } from "./checks";
+
+async function pool<T>(items: T[], size: number, fn: (t: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, items.length) }, async () => {
+      while (i < items.length) {
+        const item = items[i++]!;
+        try {
+          await fn(item);
+        } catch (e) {
+          console.error("[worker] job failed", e);
+        }
+      }
+    }),
+  );
+}
+
+/** Run every enabled monitor whose nextRunAt has passed. */
+export async function runDueMonitors(now = Date.now()) {
+  const due = await firestore().collectionGroup("monitors").where("nextRunAt", "<=", now).get();
+  let ran = 0;
+  await pool(due.docs, 10, async (snap) => {
+    const m = withId<Monitor>(snap);
+    if (!m.enabled) return;
+    // Claim the run: fails if another tick touched this monitor since we read it.
+    try {
+      await snap.ref.update({ nextRunAt: now + m.intervalSeconds * 1000 }, { lastUpdateTime: snap.updateTime });
+    } catch {
+      return;
+    }
+    ran++;
+    const outcome = await runHttpCheck(m);
+    const { next, changed } = evaluateCheck(m, outcome);
+    await refs.checkResults(m.orgId, m.id).add({
+      at: now,
+      ok: outcome.ok,
+      statusCode: outcome.statusCode ?? null,
+      latencyMs: outcome.latencyMs,
+      error: outcome.error ?? null,
+      expiresAt: Timestamp.fromMillis(now + 7 * 86_400_000),
+    });
+    const patch: Partial<Monitor> = {
+      ...next,
+      lastCheckedAt: now,
+      lastLatencyMs: outcome.latencyMs,
+      lastError: outcome.error ?? null,
+    };
+
+    if (changed === "down") {
+      const comp = await refs.components(m.orgId, m.pageId).doc(m.componentId).get();
+      const name = (comp.data() as Component | undefined)?.name ?? m.name;
+      if (m.autoIncident) {
+        patch.openIncidentId = await createIncident(m.orgId, m.pageId, {
+          title: `${name} is unavailable`,
+          message: `Our automated checks detected that ${name} is not responding as expected (${outcome.error ?? "check failed"}). We're investigating.`,
+          status: "investigating",
+          impact: "major",
+          componentIds: [m.componentId],
+          componentStatus: "major_outage",
+          notify: true,
+          autoCreatedByMonitorId: m.id,
+        }, now);
+      } else {
+        await refs.components(m.orgId, m.pageId).doc(m.componentId).update({ status: "major_outage" });
+        await rebuildSummary(m.orgId, m.pageId, now);
+      }
+    } else if (changed === "up") {
+      if (m.openIncidentId) {
+        const inc = await refs.incidents(m.orgId, m.pageId).doc(m.openIncidentId).get();
+        if (inc.exists && inc.data()!.status !== "resolved") {
+          await addIncidentUpdate(m.orgId, m.pageId, m.openIncidentId, {
+            status: "resolved",
+            message: "Automated checks are passing again. This incident has been resolved.",
+            notify: true,
+          }, now);
+        }
+        patch.openIncidentId = null;
+      } else {
+        await recomputeComponentStatuses(m.orgId, m.pageId, [m.componentId]);
+        await rebuildSummary(m.orgId, m.pageId, now);
+      }
+    }
+    await snap.ref.update(patch);
+  });
+  return { due: due.size, ran };
+}
+
+/** Auto start/end maintenance windows. */
+export async function runMaintenanceTimers(now = Date.now()) {
+  const snap = await firestore().collectionGroup("maintenances").where("status", "in", ["scheduled", "in_progress"]).get();
+  let started = 0;
+  let completed = 0;
+  await pool(snap.docs, 5, async (doc) => {
+    const m = withId<Maintenance>(doc);
+    if (!m.autoStartEnd) return;
+    const pageRef = doc.ref.parent.parent!;
+    const orgId = pageRef.parent.parent!.id;
+    const pageId = pageRef.id;
+    if (m.status === "scheduled" && now >= m.scheduledStart && now < m.scheduledEnd) {
+      if (await transitionMaintenance(orgId, pageId, m.id, "start", { notify: true }, now)) started++;
+    } else if (now >= m.scheduledEnd) {
+      if (await transitionMaintenance(orgId, pageId, m.id, "complete", { notify: true }, now)) completed++;
+    }
+  });
+  return { started, completed };
+}
+
+/**
+ * Add elapsed minutes in each component's current status to today's uptime
+ * rollup (on the component for the 90-day bars, and in uptimeDays/ for full
+ * history), then refresh page summaries.
+ */
+export async function runRollups(now = Date.now()) {
+  const comps = await firestore().collectionGroup("components").get();
+  const today = dayKey(now);
+  const pages = new Set<string>();
+  let updated = 0;
+  await pool(comps.docs, 20, async (doc) => {
+    const c = withId<Component & { lastRollupAt?: number }>(doc);
+    const last = c.lastRollupAt ?? c.createdAt ?? now;
+    // Cap the gap so a long worker outage doesn't count as one status.
+    const minutes = Math.min(60, Math.floor((now - last) / 60_000));
+    if (minutes <= 0) return;
+    const recent = trimRecent({ ...(c.recentUptime ?? {}) }, 90, now);
+    const day = addMinutes(recent[today] ?? emptyDay(today), c.status, minutes);
+    recent[today] = day;
+    const consumed = last + minutes * 60_000;
+    await doc.ref.update({ recentUptime: recent, lastRollupAt: consumed });
+    await doc.ref.collection("uptimeDays").doc(today).set(day);
+    pages.add(doc.ref.parent.parent!.path);
+    updated++;
+  });
+  for (const path of pages) {
+    const [, orgId, , pageId] = path.split("/");
+    await rebuildSummary(orgId!, pageId!, now).catch((e) => console.error("[worker] summary", path, e));
+  }
+  return { components: updated, pages: pages.size };
+}
+
+export async function tick(now = Date.now()) {
+  const monitors = await runDueMonitors(now);
+  const maintenance = await runMaintenanceTimers(now);
+  return { monitors, maintenance };
+}

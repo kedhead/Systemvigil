@@ -1,0 +1,87 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  type UserCredential,
+} from "firebase/auth";
+import { clientAuth } from "@/lib/firebase-client";
+import { Logo } from "./status";
+
+function friendly(e: unknown) {
+  const code = (e as { code?: string })?.code ?? "";
+  if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")) return "Email or password is incorrect.";
+  if (code.includes("email-already-in-use")) return "That email already has an account. Try signing in.";
+  if (code.includes("weak-password")) return "Use at least 6 characters for your password.";
+  if (code.includes("popup-closed")) return "Sign-in was cancelled.";
+  return e instanceof Error ? e.message : "Something went wrong.";
+}
+
+export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function finish(cred: UserCredential) {
+    const idToken = await cred.user.getIdToken();
+    const res = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) });
+    if (!res.ok) throw new Error("Could not start your session.");
+    router.push("/dashboard");
+    router.refresh();
+  }
+
+  async function run(fn: () => Promise<UserCredential>) {
+    setBusy(true);
+    setError("");
+    try {
+      await finish(await fn());
+    } catch (e) {
+      setError(friendly(e));
+      setBusy(false);
+    }
+  }
+
+  const auth = () => clientAuth();
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-indigo-50 to-slate-50 px-4">
+      <div className="w-full max-w-sm">
+        <Link href="/" className="mb-8 flex justify-center text-lg"><Logo /></Link>
+        <div className="card p-7">
+          <h1 className="text-xl font-semibold">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
+          <p className="mt-1 text-sm text-slate-500">{mode === "login" ? "Sign in to manage your status page." : "Your status page is a couple of minutes away."}</p>
+          <form
+            className="mt-6 space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(() => (mode === "login" ? signInWithEmailAndPassword(auth(), email, password) : createUserWithEmailAndPassword(auth(), email, password)));
+            }}
+          >
+            <div>
+              <label className="label" htmlFor="email">Email</label>
+              <input id="email" className="input" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div>
+              <label className="label" htmlFor="password">Password</label>
+              <input id="password" className="input" type="password" required minLength={6} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+            </div>
+            {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+            <button className="btn-primary w-full" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
+          </form>
+          <div className="my-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
+          <button className="btn-secondary w-full" disabled={busy} onClick={() => run(() => signInWithPopup(auth(), new GoogleAuthProvider()))}>
+            Continue with Google
+          </button>
+        </div>
+        <p className="mt-5 text-center text-sm text-slate-500">
+          {mode === "login" ? (<>New here? <Link className="font-medium text-indigo-600" href="/signup">Create an account</Link></>) : (<>Have an account? <Link className="font-medium text-indigo-600" href="/login">Sign in</Link></>)}
+        </p>
+      </div>
+    </div>
+  );
+}

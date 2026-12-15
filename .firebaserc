@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "systemvigil-61416",
+    "emulator": "demo-systemvigil"
+  }
+}

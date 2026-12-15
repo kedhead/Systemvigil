@@ -1,0 +1,107 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { componentInputSchema, COMPONENT_STATUSES, type ComponentStatus } from "@systemvigil/core";
+import { firestore, rebuildSummary, refs } from "@systemvigil/db";
+import { requireEditor } from "@/lib/session";
+import { attempt, str } from "@/lib/actions-util";
+import type { ActionResult } from "@/components/action-form";
+
+async function done(orgId: string, pageId: string) {
+  await rebuildSummary(orgId, pageId);
+  revalidatePath("/dashboard", "layout");
+}
+
+export async function addComponent(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const input = componentInputSchema.parse({
+      name: str(fd, "name"),
+      description: str(fd, "description"),
+      groupId: str(fd, "groupId") || null,
+      status: "operational",
+    });
+    const col = refs.components(s.orgId, s.pageId);
+    const count = (await col.count().get()).data().count;
+    await col.add({ ...input, order: count, recentUptime: {}, createdAt: Date.now() });
+    await done(s.orgId, s.pageId);
+    return `Added ${input.name}`;
+  });
+}
+
+export async function addGroup(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const name = str(fd, "name");
+    if (!name) throw new Error("Enter a group name");
+    const col = refs.groups(s.orgId, s.pageId);
+    const count = (await col.count().get()).data().count;
+    await col.add({ name, order: count });
+    await done(s.orgId, s.pageId);
+    return `Added group ${name}`;
+  });
+}
+
+export async function setComponentStatus(fd: FormData) {
+  const s = await requireEditor();
+  const status = str(fd, "status") as ComponentStatus;
+  if (!COMPONENT_STATUSES.includes(status)) throw new Error("Bad status");
+  await refs.components(s.orgId, s.pageId).doc(str(fd, "id")).update({ status });
+  await done(s.orgId, s.pageId);
+}
+
+export async function updateComponent(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const name = str(fd, "name");
+    if (!name) throw new Error("Name is required");
+    await refs.components(s.orgId, s.pageId).doc(str(fd, "id")).update({
+      name,
+      description: str(fd, "description"),
+      groupId: str(fd, "groupId") || null,
+    });
+    await done(s.orgId, s.pageId);
+    return "Saved";
+  });
+}
+
+export async function deleteComponent(fd: FormData) {
+  const s = await requireEditor();
+  const id = str(fd, "id");
+  const monitors = await refs.monitors(s.orgId).where("componentId", "==", id).get();
+  const batch = firestore().batch();
+  monitors.docs.forEach((m) => batch.delete(m.ref));
+  batch.delete(refs.components(s.orgId, s.pageId).doc(id));
+  await batch.commit();
+  await done(s.orgId, s.pageId);
+}
+
+export async function deleteGroup(fd: FormData) {
+  const s = await requireEditor();
+  const id = str(fd, "id");
+  const comps = await refs.components(s.orgId, s.pageId).where("groupId", "==", id).get();
+  const batch = firestore().batch();
+  comps.docs.forEach((c) => batch.update(c.ref, { groupId: null }));
+  batch.delete(refs.groups(s.orgId, s.pageId).doc(id));
+  await batch.commit();
+  await done(s.orgId, s.pageId);
+}
+
+/** Swap a component (or group) with its neighbour. */
+export async function move(fd: FormData) {
+  const s = await requireEditor();
+  const kind = str(fd, "kind") === "group" ? "groups" : "components";
+  const id = str(fd, "id");
+  const dir = str(fd, "dir") === "up" ? -1 : 1;
+  const col = refs[kind](s.orgId, s.pageId);
+  const docs = (await col.orderBy("order").get()).docs;
+  const i = docs.findIndex((d) => d.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= docs.length) return;
+  const batch = firestore().batch();
+  docs.forEach((d, k) => {
+    const order = k === i ? j : k === j ? i : k;
+    if (d.data().order !== order) batch.update(d.ref, { order });
+  });
+  await batch.commit();
+  await done(s.orgId, s.pageId);
+}

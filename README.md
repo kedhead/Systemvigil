@@ -1,5 +1,69 @@
 # System Vigil
 
-Modern, hosted status pages with incidents, maintenance, uptime checks, and customizable email + push alerts.
+Modern, hosted status pages with incidents, maintenance, built-in uptime checks, and customizable email + push alerts.
 
 See [docs/SPEC.md](docs/SPEC.md) for the product spec and stack.
+
+| Public page (light) | Public page (dark) |
+|---|---|
+| ![](docs/screenshots/demo-light.png) | ![](docs/screenshots/demo-dark.png) |
+
+| Dashboard | Personal alert rules |
+|---|---|
+| ![](docs/screenshots/dashboard.png) | ![](docs/screenshots/demo-alerts.png) |
+
+## What's in the POC
+
+- **Multi-tenant status pages** at `/s/<slug>` (or `<slug>.<STATUS_ROOT_DOMAIN>`), with logo, brand color and light/dark/system theme.
+- **Components and groups** with manual status, ordering, and 90-day uptime bars.
+- **Incidents** with an update timeline, impact, and component status that resets when resolved.
+- **Scheduled maintenance** that starts and ends on its own.
+- **HTTP uptime checks** (status range, keyword, thresholds) that flip component status and open/resolve incidents automatically.
+- **Subscriber email** with double opt-in, per-component preferences, and one-click unsubscribe.
+- **Personal alert rules** for team members: components, impacts, events, channels (email now, push reserved for the app) and quiet hours with a critical bypass.
+- **Public JSON API** at `/api/v1/status/<slug>`.
+
+## Layout
+
+```
+apps/web       Next.js (App Router) dashboard + public pages, deploys to Firebase App Hosting
+apps/worker    Cloud Run worker: /tick (checks + maintenance timers), /rollup (uptime + summaries)
+packages/core  Shared types, Zod schemas and pure logic (unit tested)
+packages/db    Firestore access, notifications and email (used by web + worker)
+```
+
+## Run it locally
+
+Needs Node 22+, pnpm 10, and Java 21+ for the Firebase emulators.
+
+```bash
+pnpm install
+cp apps/web/.env.example apps/web/.env.local
+pnpm emulators                       # terminal 1: Auth + Firestore emulators
+pnpm dev                             # terminal 2: web app on http://localhost:3000
+FIREBASE_PROJECT_ID=demo-systemvigil FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+  ALLOW_PRIVATE_CHECKS=1 pnpm dev:worker   # terminal 3: worker loop
+FIREBASE_PROJECT_ID=demo-systemvigil FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+  FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 pnpm seed   # optional demo data
+```
+
+The seed creates `demo@systemvigil.test` / `demo1234` with a page at `/s/demo`. Without `RESEND_API_KEY`, emails are printed to the console.
+
+## Deploy to Firebase (`systemvigil-61416`)
+
+One-time console steps:
+
+1. **Firestore:** Build → Firestore Database → Create database (Native mode, `nam5` or `us-central1`).
+2. **Auth:** Build → Authentication → Get started → enable **Email/Password** and **Google**.
+3. **Web app:** Project settings → Your apps → add a **Web app** (App Hosting picks up its config automatically).
+4. **App Hosting:** Build → App Hosting → Create backend → connect GitHub `kedhead/systemvigil`, live branch `main`, **root directory `apps/web`** (the repo is a Turborepo monorepo, which App Hosting detects from `turbo.json`). Merge this PR first so `main` has the app. After the first rollout, set `APP_URL` in `apps/web/apphosting.yaml` to the backend URL, and add that domain under Authentication → Settings → Authorized domains.
+5. **Rules + indexes:** `firebase deploy --only firestore --project systemvigil-61416`.
+6. **Worker:** `PROJECT=systemvigil-61416 APP_URL=https://<backend-url> ./scripts/deploy-worker.sh` (Cloud Run + Cloud Scheduler every minute / 5 minutes).
+7. **Email (when ready):** create a Resend account, verify a sending domain, then `firebase apphosting:secrets:set resend-api-key`, uncomment the secret in `apphosting.yaml`, set `EMAIL_FROM`, and re-run step 6.
+
+## Tests
+
+```bash
+pnpm test        # unit tests (core logic, SSRF guard)
+pnpm typecheck
+```
