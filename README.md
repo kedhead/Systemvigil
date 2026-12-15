@@ -28,10 +28,15 @@ See [docs/SPEC.md](docs/SPEC.md) for the product spec and stack.
 
 ```
 apps/web       Next.js (App Router) dashboard + public pages, deploys to Firebase App Hosting
+apps/mobile    Expo app (iOS + Android): live status, incidents, push alerts
 apps/worker    Cloud Run worker: /tick (checks + maintenance timers), /rollup (uptime + summaries)
 packages/core  Shared types, Zod schemas and pure logic (unit tested)
 packages/db    Firestore access, notifications and email (used by web + worker)
 ```
+
+## Mobile app
+
+The Expo app lives in `apps/mobile`. Setup and builds: [apps/mobile/README.md](apps/mobile/README.md).
 
 ## Run it locally
 
