@@ -37,7 +37,7 @@ function googleWebClientId(): string {
 }
 
 /** Expo project "systemvigil" on the "paintpile" account (expo.dev → project → Overview shows the ID). */
-const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID ?? "";
+const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID ?? "825f97ca-a927-4a6b-bba3-771481ab6d97";
 
 const config: ExpoConfig = {
   name: "System Vigil",
