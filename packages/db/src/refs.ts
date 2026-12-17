@@ -22,6 +22,7 @@ export const refs = {
   alertRules: (uid: string) => firestore().collection(`users/${uid}/alertRules`),
   devices: (uid: string) => firestore().collection(`users/${uid}/devices`),
   invites: () => firestore().collection("invites"),
+  apiKeys: () => firestore().collection("apiKeys"),
   slug: (slug: string) => firestore().doc(`slugs/${slug}`),
   notifications: () => firestore().collection("notifications"),
 };
