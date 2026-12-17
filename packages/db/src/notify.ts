@@ -1,5 +1,7 @@
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  hasLocations,
+  touchedLocations,
   entitlementsFor,
   overallStatus,
   hasFeature,
@@ -35,6 +37,8 @@ export interface NotifyEvent {
   kind: EventKind;
   impact: IncidentImpact;
   componentIds: string[];
+  /** Only these locations of the components (for the "Affected" line). */
+  locationIds?: string[];
   title: string;
   message: string;
   /** Status label shown as a badge, e.g. "Investigating". */
@@ -113,7 +117,17 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
     now,
   });
 
-  const affected = event.componentIds.map((id) => compNames.get(id)).filter(Boolean) as string[];
+  const locNames = event.locationIds?.length
+    ? new Map((await refs.locations(orgId, pageId).get()).docs.map((d) => [d.id, String(d.data().name ?? "")]))
+    : null;
+  const affected = event.componentIds
+    .map((id) => {
+      const c = comps.find((x) => x.id === id);
+      if (!c) return null;
+      const where = locNames && hasLocations(c) ? touchedLocations(c, event.locationIds).map((l) => locNames.get(l)).filter(Boolean) : [];
+      return where.length ? `${c.name} (${where.join(", ")})` : c.name;
+    })
+    .filter(Boolean) as string[];
   const publicUrl = appUrl(`/s/${page.slug}${event.path}`);
   const dashUrl = appUrl(event.dashboardPath ?? "/dashboard");
   const heading = `${event.internal ? "[Internal] " : ""}${HEADINGS[event.kind]}: ${event.title}`;

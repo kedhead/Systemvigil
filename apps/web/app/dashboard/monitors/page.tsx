@@ -1,5 +1,5 @@
 import { requireSession } from "@/lib/session";
-import { loadComponents, loadMonitors } from "@/lib/data";
+import { loadComponents, loadLocations, loadMonitors } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
 import { timeAgo } from "@/components/status";
@@ -27,7 +27,7 @@ function Hidden({ id, extra }: { id: string; extra?: Record<string, string> }) {
 
 export default async function Page() {
   const s = await requireSession();
-  const [monitors, { components }, plan] = await Promise.all([loadMonitors(s), loadComponents(s), getEntitlements(s.orgId)]);
+  const [monitors, { components }, plan, locations] = await Promise.all([loadMonitors(s), loadComponents(s), getEntitlements(s.orgId), loadLocations(s)]);
   const max = plan.limits.monitors;
   const full = monitors.length >= max;
   const intervals = [30, 60, 300, 900];
@@ -48,7 +48,7 @@ export default async function Page() {
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase ${m.enabled ? STATE[m.state] : STATE.unknown}`}>{m.enabled ? m.state : "paused"}</span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{m.name}</div>
-                      <div className="truncate text-xs text-slate-500">{m.method} {m.url} · every {m.intervalSeconds}s · {compName.get(m.componentId) ?? "?"}</div>
+                      <div className="truncate text-xs text-slate-500">{m.method} {m.url} · every {m.intervalSeconds}s · {compName.get(m.componentId) ?? "?"}{m.locationId ? ` in ${locations.find((l) => l.id === m.locationId)?.name ?? "a deleted location"}` : ""}</div>
                     </div>
                     <div className="text-right text-xs text-slate-500">
                       {m.lastCheckedAt ? <>Checked {timeAgo(m.lastCheckedAt)}{m.lastLatencyMs != null && <> · {m.lastLatencyMs} ms</>}</> : "Waiting for first check"}
@@ -79,6 +79,12 @@ export default async function Page() {
               <select name="componentId" className="input" aria-label="Component" required>
                 {components.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
+              {locations.length > 0 && (
+                <select name="locationId" className="input" aria-label="Location" defaultValue="">
+                  <option value="">All locations of the component</option>
+                  {locations.map((l) => <option key={l.id} value={l.id}>Only {l.name} (the component must run there)</option>)}
+                </select>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-xs text-slate-600">Every
                   <select name="intervalSeconds" defaultValue={String(defaultInterval)} className="input mt-1">

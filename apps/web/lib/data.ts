@@ -1,10 +1,13 @@
 import "server-only";
-import { listTeams, refs, withId } from "@systemvigil/db";
+import { listTeams, refs, withId, listLocations } from "@systemvigil/db";
 import { teamComponentIds, type AlertRule, type Component, type ComponentGroup, type Incident, type Maintenance, type Member, type Monitor, type Page, type Subscriber, type Team } from "@systemvigil/core";
 import type { Session } from "@systemvigil/db";
 
 export async function loadPage(s: Session) {
   return withId<Page>(await refs.page(s.orgId, s.pageId).get());
+}
+export async function loadLocations(s: Session) {
+  return listLocations(s.orgId, s.pageId);
 }
 export async function loadComponents(s: Session) {
   const [g, c] = await Promise.all([

@@ -23,7 +23,7 @@ export async function newMaintenance(_: ActionResult, fd: FormData): Promise<Act
       notify,
       internal: bool(fd, "internal"),
     });
-    id = await createMaintenance(s.orgId, s.pageId, { ...input, audience, body: rich.body, attachmentIds: rich.attachmentIds, createdBy: s.uid });
+    id = await createMaintenance(s.orgId, s.pageId, { ...input, locationIds: list(fd, "locationIds"), audience, body: rich.body, attachmentIds: rich.attachmentIds, createdBy: s.uid });
     await audit(s, "maintenance.scheduled", { type: "maintenance", id, name: input.title }, {
       start: new Date(input.scheduledStart).toISOString(), end: new Date(input.scheduledEnd).toISOString(), notified: input.notify,
     });

@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { apiCreateMaintenanceSchema, maintenanceToApi, type Maintenance } from "@systemvigil/core";
 import { createMaintenance, refs, withId } from "@systemvigil/db";
-import { ApiError, assertComponents, handleApi, jsonBody } from "@/lib/api";
+import { ApiError, assertComponents, assertLocations, handleApi, jsonBody } from "@/lib/api";
 
 const OPEN = ["scheduled", "in_progress"];
 
@@ -26,8 +26,9 @@ export function POST(req: Request) {
   return handleApi(req, "write", async ({ orgId, pageId, key, audit }) => {
     const v = apiCreateMaintenanceSchema.parse(await jsonBody(req));
     await assertComponents(orgId, pageId, v.component_ids);
+    await assertLocations(orgId, pageId, v.location_ids);
     const id = await createMaintenance(orgId, pageId, {
-      title: v.title, description: v.description, componentIds: v.component_ids, scheduledStart: v.scheduled_start, scheduledEnd: v.scheduled_end,
+      title: v.title, description: v.description, componentIds: v.component_ids, locationIds: v.location_ids, scheduledStart: v.scheduled_start, scheduledEnd: v.scheduled_end,
       autoStartEnd: v.auto_start_end, notify: v.notify, internal: v.internal, createdBy: `api:${key.id}`,
     });
     await audit("maintenance.scheduled", { type: "maintenance", id, name: v.title }, {

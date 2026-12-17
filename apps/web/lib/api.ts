@@ -75,6 +75,14 @@ export async function jsonBody(req: Request): Promise<unknown> {
   }
 }
 
+/** Every id must be a location on this page. */
+export async function assertLocations(orgId: string, pageId: string, ids: string[]) {
+  if (!ids.length) return;
+  const snaps = await Promise.all([...new Set(ids)].map((id) => refs.locations(orgId, pageId).doc(id).get()));
+  const missing = snaps.filter((s) => !s.exists).map((s) => s.id);
+  if (missing.length) throw new ApiError(422, "invalid_request", `Unknown location ids: ${missing.join(", ")}`);
+}
+
 /** Every id must be a component on this page. */
 export async function assertComponents(orgId: string, pageId: string, ids: string[]) {
   if (!ids.length) return;

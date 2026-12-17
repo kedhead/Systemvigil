@@ -9,6 +9,7 @@ export const refs = {
   summary: (orgId: string, pageId: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}/summary/current`),
   groups: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/groups`),
   components: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/components`),
+  locations: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/locations`),
   uptimeDays: (orgId: string, pageId: string, componentId: string) =>
     firestore().collection(`orgs/${orgId}/pages/${pageId}/components/${componentId}/uptimeDays`),
   incidents: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/incidents`),

@@ -6,6 +6,7 @@ import {
   type Incident,
   type Maintenance,
   type Page,
+  type PageLocation,
   type PageSummary,
 } from "@systemvigil/core";
 import { refs, withId } from "./refs";
@@ -15,12 +16,13 @@ import { refs, withId } from "./refs";
  * Call after anything visible on the page changes.
  */
 export async function rebuildSummary(orgId: string, pageId: string, now = Date.now()): Promise<PageSummary> {
-  const [pageSnap, groupsSnap, compsSnap, incSnap, maintSnap] = await Promise.all([
+  const [pageSnap, groupsSnap, compsSnap, incSnap, maintSnap, locSnap] = await Promise.all([
     refs.page(orgId, pageId).get(),
     refs.groups(orgId, pageId).orderBy("order").get(),
     refs.components(orgId, pageId).orderBy("order").get(),
     refs.incidents(orgId, pageId).where("status", "!=", "resolved").get(),
     refs.maintenances(orgId, pageId).where("status", "in", ["scheduled", "in_progress"]).get(),
+    refs.locations(orgId, pageId).orderBy("order").get(),
   ]);
   if (!pageSnap.exists) throw new Error(`Page ${orgId}/${pageId} not found`);
   const page = withId<Page>(pageSnap);
@@ -33,6 +35,7 @@ export async function rebuildSummary(orgId: string, pageId: string, now = Date.n
     page: { id: page.id, name: page.name, slug: page.slug, homepageUrl: page.homepageUrl, branding: page.branding },
     overall: overallStatus(comps.map((c) => c.status)),
     groups,
+    locations: locSnap.docs.map((d) => withId<PageLocation>(d)),
     components: comps.map((c) => ({
       id: c.id,
       name: c.name,
@@ -40,6 +43,8 @@ export async function rebuildSummary(orgId: string, pageId: string, now = Date.n
       groupId: c.groupId ?? null,
       status: c.status,
       order: c.order,
+      locationIds: c.locationIds ?? [],
+      locationStatus: c.locationStatus ?? {},
       uptime: days.map((d) => c.recentUptime?.[d] ?? { date: d, totalMinutes: 0, degradedMinutes: 0, partialMinutes: 0, majorMinutes: 0, maintenanceMinutes: 0 }),
     })),
     activeIncidents: incSnap.docs.map((d) => withId<Incident>(d)).filter((i) => !i.internal).sort((a, b) => b.createdAt - a.createdAt),

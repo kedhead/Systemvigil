@@ -12,6 +12,7 @@ import {
   type Incident,
   type IncidentUpdate,
   type Maintenance,
+  type PageLocation,
 } from "./types";
 
 export const API_SCOPES = ["read", "write"] as const;
@@ -80,6 +81,7 @@ export const apiCreateIncidentSchema = z.object({
   status: z.enum(INCIDENT_STATUSES).default("investigating"),
   impact: z.enum(INCIDENT_IMPACTS).default("minor"),
   component_ids: ids.default([]),
+  location_ids: ids.default([]),
   component_status: z.enum(COMPONENT_STATUSES).default("degraded"),
   notify: z.boolean().default(true),
   internal: z.boolean().default(false),
@@ -95,6 +97,8 @@ export const apiIncidentUpdateSchema = z.object({
 
 export const apiComponentPatchSchema = z.object({
   status: z.enum(COMPONENT_STATUSES),
+  /** Set the status in one location only. */
+  location_id: z.string().min(1).max(64).optional(),
 });
 
 export const apiCreateMaintenanceSchema = z
@@ -102,6 +106,7 @@ export const apiCreateMaintenanceSchema = z
     title: z.string().trim().min(1).max(140),
     description: z.string().trim().max(5000).default(""),
     component_ids: ids.default([]),
+    location_ids: ids.default([]),
     scheduled_start: iso,
     scheduled_end: iso,
     auto_start_end: z.boolean().default(true),
@@ -125,6 +130,7 @@ export function incidentToApi(i: Incident) {
     status: i.status,
     impact: i.impact,
     component_ids: i.componentIds,
+    location_ids: i.locationIds ?? [],
     component_status: i.componentStatus,
     internal: !!i.internal,
     created_at: t(i.createdAt),
@@ -141,6 +147,7 @@ export function maintenanceToApi(m: Maintenance) {
     description: m.description,
     status: m.status,
     component_ids: m.componentIds,
+    location_ids: m.locationIds ?? [],
     scheduled_start: t(m.scheduledStart),
     scheduled_end: t(m.scheduledEnd),
     auto_start_end: m.autoStartEnd,
@@ -158,7 +165,12 @@ export function componentToApi(c: Component, groups: ComponentGroup[]) {
     description: c.description ?? "",
     status: c.status,
     group: c.groupId ? { id: c.groupId, name: groups.find((g) => g.id === c.groupId)?.name ?? null } : null,
+    locations: (c.locationIds ?? []).map((id) => ({ id, status: c.locationStatus?.[id] ?? "operational" })),
   };
+}
+
+export function locationToApi(l: PageLocation) {
+  return { id: l.id, name: l.name, detail: l.detail ?? "", lat: l.lat, lng: l.lng };
 }
 
 /** Sliding one-minute window. Pure, so the route can keep the state wherever it likes. */

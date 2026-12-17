@@ -129,6 +129,10 @@ export interface Component {
   description?: string;
   groupId?: string | null;
   status: ComponentStatus;
+  /** Locations (containers) this component runs in. Empty = one global component. */
+  locationIds?: string[];
+  /** Status per location. When locationIds is set, `status` is the worst of these. */
+  locationStatus?: Record<string, ComponentStatus>;
   order: number;
   /** Last 90 days of rollups, keyed by date. Full history is in uptimeDays/. */
   recentUptime: Record<string, UptimeDay>;
@@ -167,6 +171,8 @@ export interface Incident {
   componentIds: string[];
   /** Component status applied while the incident is open. */
   componentStatus: ComponentStatus;
+  /** Locations affected. Empty or absent = every location of the components. */
+  locationIds?: string[];
   autoCreatedByMonitorId?: string | null;
   /** Internal-only: hidden from the public page and subscribers; teams only. */
   internal?: boolean;
@@ -186,6 +192,8 @@ export interface Maintenance {
   scheduledStart: number;
   scheduledEnd: number;
   autoStartEnd: boolean;
+  /** Locations affected. Empty or absent = every location of the components. */
+  locationIds?: string[];
   /** Internal-only: hidden from the public page and subscribers; teams only. */
   internal?: boolean;
   /** Who hears about start and end. null = notifications were turned off. Absent on old docs = default. */
@@ -235,6 +243,8 @@ export interface Monitor {
   lastLatencyMs?: number | null;
   lastError?: string | null;
   openIncidentId?: string | null;
+  /** Location this check watches: a failure only affects the component there. */
+  locationId?: string | null;
   /** Metric fed by this check's response time, if any. */
   metricId?: string | null;
   nextRunAt: number;
@@ -321,12 +331,27 @@ export interface AttachmentDoc extends Attachment {
   ref?: { kind: "incident" | "maintenance"; id: string; internal: boolean } | null;
 }
 
+/** A place a component runs: a region, data center or office ("container" in status.io terms). */
+export interface PageLocation {
+  id: string;
+  name: string;
+  /** Optional short label under the name, e.g. "Virginia" or "eu-west-1". */
+  detail?: string;
+  /** For the map. Null = not on the map. */
+  lat: number | null;
+  lng: number | null;
+  order: number;
+  createdAt: number;
+}
+
 /** Denormalized public view of a page: the public page is one doc read. */
 export interface PageSummary {
   page: Pick<Page, "id" | "name" | "slug" | "homepageUrl" | "branding">;
   overall: ComponentStatus;
   groups: ComponentGroup[];
-  components: Array<Pick<Component, "id" | "name" | "description" | "groupId" | "status" | "order"> & { uptime: UptimeDay[] }>;
+  components: Array<Pick<Component, "id" | "name" | "description" | "groupId" | "status" | "order" | "locationIds" | "locationStatus"> & { uptime: UptimeDay[] }>;
+  /** Absent on summaries built before locations existed. */
+  locations?: PageLocation[];
   activeIncidents: Incident[];
   activeMaintenances: Maintenance[];
   upcomingMaintenances: Maintenance[];

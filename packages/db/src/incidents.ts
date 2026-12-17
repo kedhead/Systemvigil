@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import {
-  STATUS_SEVERITY,
+  affectsComponent,
+  applyStatus,
+  derivedStatus,
   type Audience,
+  type Component,
   type AudienceRecord,
   type ComponentStatus,
   type Incident,
@@ -38,14 +41,11 @@ export async function recomputeComponentStatuses(orgId: string, pageId: string, 
   // Internal-only items never change what the public sees.
   const incidents = inc.docs.map((d) => withId<Incident>(d)).filter((i) => !i.internal);
   const maints = maint.docs.map((d) => withId<Maintenance>(d)).filter((m) => !m.internal);
+  const snaps = await Promise.all([...new Set(componentIds)].map((cid) => refs.components(orgId, pageId).doc(cid).get()));
   const batch = firestore().batch();
-  for (const cid of componentIds) {
-    let status: ComponentStatus = "operational";
-    if (maints.some((m) => m.componentIds.includes(cid))) status = "maintenance";
-    for (const i of incidents) {
-      if (i.componentIds.includes(cid) && STATUS_SEVERITY[i.componentStatus] > STATUS_SEVERITY[status]) status = i.componentStatus;
-    }
-    batch.update(refs.components(orgId, pageId).doc(cid), { status });
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    batch.update(snap.ref, derivedStatus(snap.id, snap.data() as Component, incidents, maints));
   }
   await batch.commit();
 }
@@ -59,10 +59,17 @@ export async function recordAudience(ref: DocumentReference, updateId: string, r
   });
 }
 
-async function setComponentStatus(orgId: string, pageId: string, componentIds: string[], status: ComponentStatus) {
+/** Set a status on components, at the given locations only when there are any. */
+export async function setComponentStatus(orgId: string, pageId: string, componentIds: string[], status: ComponentStatus, locationIds?: string[]) {
   if (componentIds.length === 0) return;
+  const snaps = await Promise.all([...new Set(componentIds)].map((cid) => refs.components(orgId, pageId).doc(cid).get()));
   const batch = firestore().batch();
-  for (const cid of componentIds) batch.update(refs.components(orgId, pageId).doc(cid), { status });
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    const c = snap.data() as Component;
+    if (!affectsComponent(c, locationIds)) continue;
+    batch.update(snap.ref, applyStatus(c, status, locationIds));
+  }
   await batch.commit();
 }
 
@@ -73,6 +80,8 @@ export interface CreateIncidentInput {
   impact: IncidentImpact;
   componentIds: string[];
   componentStatus: ComponentStatus;
+  /** Only these locations of the components. Empty = all. */
+  locationIds?: string[];
   notify: boolean;
   audience?: Audience;
   internal?: boolean;
@@ -98,6 +107,7 @@ export async function createIncident(orgId: string, pageId: string, input: Creat
     impact: input.impact,
     componentIds: input.componentIds,
     componentStatus: input.componentStatus,
+    locationIds: input.locationIds ?? [],
     autoCreatedByMonitorId: input.autoCreatedByMonitorId ?? null,
     internal,
     createdAt: now,
@@ -107,13 +117,14 @@ export async function createIncident(orgId: string, pageId: string, input: Creat
   };
   await ref.set(incident);
   if (resolved || internal) await recomputeComponentStatuses(orgId, pageId, input.componentIds);
-  else await setComponentStatus(orgId, pageId, input.componentIds, input.componentStatus);
+  else await setComponentStatus(orgId, pageId, input.componentIds, input.componentStatus, input.locationIds);
   await rebuildSummary(orgId, pageId, now);
   if (input.notify) {
     const result = await notify(orgId, pageId, {
       kind: resolved ? "incident.resolved" : "incident.created",
       impact: input.impact,
       componentIds: input.componentIds,
+      locationIds: input.locationIds,
       title: input.title,
       message: input.message,
       body: input.body,
@@ -164,13 +175,14 @@ export async function addIncidentUpdate(orgId: string, pageId: string, incidentI
     updates: FieldValue.arrayUnion(update),
   });
   if (resolved || incident.internal) await recomputeComponentStatuses(orgId, pageId, incident.componentIds);
-  else await setComponentStatus(orgId, pageId, incident.componentIds, componentStatus);
+  else await setComponentStatus(orgId, pageId, incident.componentIds, componentStatus, incident.locationIds);
   await rebuildSummary(orgId, pageId, now);
   if (input.notify) {
     const result = await notify(orgId, pageId, {
       kind: resolved ? "incident.resolved" : "incident.updated",
       impact,
       componentIds: incident.componentIds,
+      locationIds: incident.locationIds,
       title: incident.title,
       message: input.message,
       body: input.body,

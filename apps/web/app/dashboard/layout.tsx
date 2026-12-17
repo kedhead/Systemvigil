@@ -9,6 +9,7 @@ import { getEntitlements } from "@systemvigil/db";
 const NAV = [
   ["/dashboard", "Overview"],
   ["/dashboard/components", "Components"],
+  ["/dashboard/locations", "Locations"],
   ["/dashboard/incidents", "Incidents"],
   ["/dashboard/maintenance", "Maintenance"],
   ["/dashboard/templates", "Templates"],

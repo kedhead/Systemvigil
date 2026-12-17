@@ -1,9 +1,9 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { componentInputSchema, COMPONENT_STATUSES, type ComponentStatus } from "@systemvigil/core";
-import { firestore, rebuildSummary, refs } from "@systemvigil/db";
+import { firestore, rebuildSummary, refs, setComponentLocations, setManualStatus } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, audit, str } from "@/lib/actions-util";
+import { attempt, audit, list, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 async function done(orgId: string, pageId: string) {
@@ -47,11 +47,25 @@ export async function setComponentStatus(fd: FormData) {
   const s = await requireEditor();
   const status = str(fd, "status") as ComponentStatus;
   if (!COMPONENT_STATUSES.includes(status)) throw new Error("Bad status");
-  const ref = refs.components(s.orgId, s.pageId).doc(str(fd, "id"));
-  const before = (await ref.get()).data();
-  await ref.update({ status });
-  await audit(s, "component.status_changed", { type: "component", id: ref.id, name: before?.name }, { from: before?.status ?? null, to: status });
+  const locationId = str(fd, "locationId") || null;
+  const before = await setManualStatus(s.orgId, s.pageId, str(fd, "id"), status, locationId);
+  const locName = locationId ? (await refs.locations(s.orgId, s.pageId).doc(locationId).get()).data()?.name ?? null : null;
+  await audit(s, "component.status_changed", { type: "component", id: str(fd, "id"), name: before.name }, {
+    from: locationId ? before.locationStatus?.[locationId] ?? before.status : before.status, to: status, ...(locName ? { location: locName } : {}),
+  });
   await done(s.orgId, s.pageId);
+}
+
+export async function setLocations(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const ids = list(fd, "locationIds");
+    await setComponentLocations(s.orgId, s.pageId, str(fd, "id"), ids);
+    const name = (await refs.components(s.orgId, s.pageId).doc(str(fd, "id")).get()).data()?.name;
+    await audit(s, "component.locations_changed", { type: "component", id: str(fd, "id"), name }, { locations: ids.length });
+    await done(s.orgId, s.pageId);
+    return ids.length ? `Runs in ${ids.length} location${ids.length === 1 ? "" : "s"}` : "Now one global component";
+  });
 }
 
 export async function updateComponent(_: ActionResult, fd: FormData): Promise<ActionResult> {

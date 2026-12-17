@@ -1,5 +1,6 @@
-import { OVERALL_HEADLINE, STATUS_LABELS, type PageSummary } from "@systemvigil/core";
-import { publicMetrics } from "@systemvigil/db";
+import { OVERALL_HEADLINE, STATUS_LABELS, hasFeature, hasLocations, locationRollup, statusByLocation, type PageLocation, type PageSummary } from "@systemvigil/core";
+import { getEntitlements, publicMetrics } from "@systemvigil/db";
+import { LocationMap } from "@/components/location-map";
 import { loadPublic } from "@/lib/public";
 import { MetricsPanel } from "@/components/metrics-panel";
 import { STATUS_COLORS, StatusDot, UptimeBars, timeAgo } from "@/components/status";
@@ -15,7 +16,26 @@ const BANNER: Record<string, string> = {
   major_outage: "bg-rose-600",
 };
 
-function ComponentRow({ c }: { c: PageSummary["components"][number] }) {
+function LocationList({ c, locations }: { c: PageSummary["components"][number]; locations: PageLocation[] }) {
+  const byLoc = statusByLocation(c);
+  return (
+    <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+      {(c.locationIds ?? []).map((id) => {
+        const l = locations.find((x) => x.id === id);
+        if (!l) return null;
+        const s = byLoc[id]!;
+        return (
+          <span key={id} className="flex items-center gap-1.5" title={`${l.name}: ${STATUS_LABELS[s]}`}>
+            <StatusDot status={s} /> {l.name}
+            {s !== "operational" && <span className={`${STATUS_COLORS[s].text} dark:brightness-125`}>· {STATUS_LABELS[s]}</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function ComponentRow({ c, locations }: { c: PageSummary["components"][number]; locations: PageLocation[] }) {
   return (
     <div className="px-5 py-4">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -27,6 +47,7 @@ function ComponentRow({ c }: { c: PageSummary["components"][number] }) {
           <StatusDot status={c.status} /> {STATUS_LABELS[c.status]}
         </span>
       </div>
+      {hasLocations(c) && <LocationList c={c} locations={locations} />}
       <UptimeBars days={c.uptime} />
     </div>
   );
@@ -35,7 +56,9 @@ function ComponentRow({ c }: { c: PageSummary["components"][number] }) {
 export default async function StatusPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { summary, orgId, pageId } = await loadPublic(slug);
-  const metrics = await publicMetrics(orgId, pageId).catch(() => []);
+  const [metrics, plan] = await Promise.all([publicMetrics(orgId, pageId).catch(() => []), getEntitlements(orgId)]);
+  const locations = summary.locations ?? [];
+  const showMap = hasFeature(plan, "locationMap") && locations.some((l) => l.lat !== null) && summary.components.some((c) => hasLocations(c));
   const now = Date.now();
   const ungrouped = summary.components.filter((c) => !c.groupId || !summary.groups.some((g) => g.id === c.groupId));
   return (
@@ -63,7 +86,7 @@ export default async function StatusPage({ params }: { params: Promise<{ slug: s
       <section className="space-y-4">
         {ungrouped.length > 0 && (
           <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-            {ungrouped.map((c) => <ComponentRow key={c.id} c={c} />)}
+            {ungrouped.map((c) => <ComponentRow key={c.id} c={c} locations={locations} />)}
           </div>
         )}
         {summary.groups.map((g) => {
@@ -77,11 +100,18 @@ export default async function StatusPage({ params }: { params: Promise<{ slug: s
                 <span className="flex-1 font-semibold">{g.name}</span>
                 <StatusDot status={worst} />
               </summary>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">{items.map((c) => <ComponentRow key={c.id} c={c} />)}</div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">{items.map((c) => <ComponentRow key={c.id} c={c} locations={locations} />)}</div>
             </details>
           );
         })}
       </section>
+
+      {showMap && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Locations</h2>
+          <LocationMap locations={locations} status={locationRollup(locations, summary.components)} />
+        </section>
+      )}
 
       {metrics.length > 0 && <MetricsPanel metrics={metrics} now={now} />}
 

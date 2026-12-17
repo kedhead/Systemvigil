@@ -16,6 +16,7 @@ import {
   firestore,
   rebuildSummary,
   recordMetricPoints,
+  setComponentStatus,
   recomputeComponentStatuses,
   refs,
   transitionMaintenance,
@@ -77,7 +78,8 @@ export async function runDueMonitors(now = Date.now()) {
     const sys = { actorUid: null, actorEmail: null, via: "system" as const, at: now };
     if (changed === "down") {
       const comp = await refs.components(m.orgId, m.pageId).doc(m.componentId).get();
-      const name = (comp.data() as Component | undefined)?.name ?? m.name;
+      const loc = m.locationId ? (await refs.locations(m.orgId, m.pageId).doc(m.locationId).get()).data()?.name : null;
+      const name = `${(comp.data() as Component | undefined)?.name ?? m.name}${loc ? ` in ${loc}` : ""}`;
       if (m.autoIncident) {
         patch.openIncidentId = await createIncident(m.orgId, m.pageId, {
           title: `${name} is unavailable`,
@@ -86,12 +88,13 @@ export async function runDueMonitors(now = Date.now()) {
           impact: "major",
           componentIds: [m.componentId],
           componentStatus: "major_outage",
+          locationIds: m.locationId ? [m.locationId] : [],
           notify: true,
           autoCreatedByMonitorId: m.id,
         }, now);
         await recordAudit(m.orgId, { ...sys, action: "incident.created", target: { type: "incident", id: patch.openIncidentId, name: `${name} is unavailable` }, details: { by: `uptime check ${m.name}`, error: outcome.error ?? null } });
       } else {
-        await refs.components(m.orgId, m.pageId).doc(m.componentId).update({ status: "major_outage" });
+        await setComponentStatus(m.orgId, m.pageId, [m.componentId], "major_outage", m.locationId ? [m.locationId] : undefined);
         await recordAudit(m.orgId, { ...sys, action: "component.status_changed", target: { type: "component", id: m.componentId, name }, details: { to: "major_outage", by: `uptime check ${m.name}` } });
         await rebuildSummary(m.orgId, m.pageId, now);
       }
