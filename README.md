@@ -82,7 +82,27 @@ One-time console steps:
 
 ## Plans
 
-Plans live in `packages/core/src/plans.ts` (Free $0 / Starter $29 / Pro $79 / Business $199): limits, check speed, and which features each tier gets. New orgs start on Free with a 14-day Pro trial. Orgs created before plans existed have `plan: "poc"`, which means unlimited. Until Stripe billing lands, change an org's plan in the Firestore console: `orgs/<id>` → `plan` (`free`, `starter`, `pro`, `business`), and clear `trialEndsAt` to end a trial. When a feature ships, add it to `LIVE_FEATURES` so the Plan page drops its "soon" tag.
+Plans live in `packages/core/src/plans.ts` (Free $0 / Starter $29 / Pro $79 / Business $199): limits, check speed, and which features each tier gets. New orgs start on Free with a 14-day Pro trial. Orgs created before plans existed have `plan: "poc"`, which means unlimited. Without Stripe (or for comped accounts), change an org's plan in the Firestore console: `orgs/<id>` → `plan` (`free`, `starter`, `pro`, `business`), and clear `trialEndsAt` to end a trial. When a feature ships, add it to `LIVE_FEATURES` so the Plan page drops its "soon" tag.
+
+## Billing (Stripe)
+
+Plans are sold through Stripe Checkout, and owners manage cards, invoices, plan switches and cancellation in Stripe's billing portal. A webhook (`/api/stripe/webhook`) copies each subscription onto the org: `plan`, `subscriptionStatus`, and the renewal date. It always re-reads the subscription from Stripe, records each event id in `stripeEvents` (kept 30 days) so repeats are skipped, and ignores subscriptions from another customer or late events for one that already ended. Checkout refuses to start a second subscription for an org. Upgrades apply right away; downgrades wait for the renewal date. A paid plan ends the free trial. `past_due` keeps the plan while Stripe retries the card. Cancelled or unpaid subscriptions drop to Free, and nothing is ever deleted.
+
+Setup (test mode first, then repeat with live keys):
+
+1. Create a Stripe account and copy the **secret key** (Developers → API keys).
+2. In Cloud Shell, from the repo: `STRIPE_SECRET_KEY=sk_test_... APP_URL=https://<backend-url> pnpm stripe:setup`. This creates the products, the monthly and yearly prices (looked up by `sv_<plan>_<monthly|yearly>`), the billing portal settings, and the webhook. It prints the webhook signing secret.
+3. `firebase deploy --only firestore:indexes` (adds the 30-day cleanup for `stripeEvents`).
+4. `firebase apphosting:secrets:set stripe-secret-key` and `firebase apphosting:secrets:set stripe-webhook-secret`, then uncomment both in `apps/web/apphosting.yaml` and let it roll out.
+5. Test with card `4242 4242 4242 4242` on the Plan page.
+6. Stripe dashboard settings (no code, do these once per mode):
+   - **Billing → Revenue recovery:** turn on Smart Retries, failed-payment emails, and the automatic card updater. Choose "cancel subscription" (or "mark unpaid") after the last retry; both drop the org to Free.
+   - **Billing → Checkout and Payment Links → Subscriptions:** turn on "Limit customers to one subscription".
+   - **Settings → Payment methods:** leave dynamic payment methods on and turn on Link, so Checkout shows the best wallets per customer.
+   - **Settings → Branding:** logo and colors (used by Checkout, the portal, invoices and receipts).
+   - **Tax:** add the head office address. The setup script tags each product as SaaS for business use (`txcd_10103001`), so Stripe's free threshold monitoring tells you when you need to register somewhere. Once you register, set `STRIPE_AUTOMATIC_TAX=1` in `apphosting.yaml` so Checkout adds tax. Note California starts taxing SaaS on January 1, 2027; check with your accountant.
+
+**PO and invoice billing** (Business, annual): in the Stripe dashboard, create the subscription for the customer with "Email invoice to the customer to pay manually" and the net terms you agreed, using the `sv_business_yearly` price. Add `orgId` (from Firestore) to the subscription's metadata, and put their PO number in an invoice custom field so it prints on the PDF. Turn on bank transfers (Settings → Payment methods) and invoice reminders (Billing → Invoices) for these customers. The webhook does the rest, and links the Stripe customer to the org so its owners can open Manage billing.
 
 ## Tests
 

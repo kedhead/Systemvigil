@@ -8,12 +8,14 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "echo 'db: covered by e2e'",
-    "seed": "tsx src/seed.ts"
+    "seed": "tsx src/seed.ts",
+    "stripe:setup": "tsx src/stripe-setup.ts"
   },
   "dependencies": {
     "@systemvigil/core": "workspace:*",
     "firebase-admin": "^14.6.0",
-    "resend": "^6.44.0"
+    "resend": "^6.44.0",
+    "stripe": "^23.3.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
