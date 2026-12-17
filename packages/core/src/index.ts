@@ -8,3 +8,4 @@ export * from "./audit";
 export * from "./billing";
 export * from "./feeds";
 export * from "./integrations";
+export * from "./api";

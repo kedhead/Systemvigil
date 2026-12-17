@@ -22,6 +22,7 @@ export const AUDIT_AREAS: Record<string, string> = {
   subscriber: "Subscribers",
   team: "Teams",
   integration: "Integrations",
+  apikey: "API keys",
   member: "Members",
   invite: "Members",
   template: "Templates",
@@ -44,6 +45,8 @@ const VERBS: Record<string, string> = {
   "subscriber.imported": "Imported subscribers",
   "incident.update_posted": "Posted an update on",
   "component.status_changed": "Changed status of",
+  "apikey.created": "Created API key",
+  "apikey.revoked": "Revoked API key",
   "integration.paused": "Paused after repeated failures:",
   "integration.secret_rotated": "Rotated the signing secret for",
 };
