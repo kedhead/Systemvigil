@@ -82,7 +82,20 @@ One-time console steps:
 
 ## Plans
 
-Plans live in `packages/core/src/plans.ts` (Free $0 / Starter $29 / Pro $79 / Business $199): limits, check speed, and which features each tier gets. New orgs start on Free with a 14-day Pro trial. Orgs created before plans existed have `plan: "poc"`, which means unlimited. Until Stripe billing lands, change an org's plan in the Firestore console: `orgs/<id>` → `plan` (`free`, `starter`, `pro`, `business`), and clear `trialEndsAt` to end a trial. When a feature ships, add it to `LIVE_FEATURES` so the Plan page drops its "soon" tag.
+Plans live in `packages/core/src/plans.ts` (Free $0 / Starter $29 / Pro $79 / Business $199): limits, check speed, and which features each tier gets. New orgs start on Free with a 14-day Pro trial. Orgs created before plans existed have `plan: "poc"`, which means unlimited. Without Stripe (or for comped accounts), change an org's plan in the Firestore console: `orgs/<id>` → `plan` (`free`, `starter`, `pro`, `business`), and clear `trialEndsAt` to end a trial. When a feature ships, add it to `LIVE_FEATURES` so the Plan page drops its "soon" tag.
+
+## Billing (Stripe)
+
+Plans are sold through Stripe Checkout, and owners manage cards, invoices, plan switches and cancellation in Stripe's billing portal. A webhook (`/api/stripe/webhook`) copies each subscription onto the org: `plan`, `subscriptionStatus`, and the renewal date. A paid plan ends the free trial. `past_due` keeps the plan while Stripe retries the card. Cancelled or unpaid subscriptions drop to Free, and nothing is ever deleted.
+
+Setup (test mode first, then repeat with live keys):
+
+1. Create a Stripe account and copy the **secret key** (Developers → API keys).
+2. In Cloud Shell, from the repo: `STRIPE_SECRET_KEY=sk_test_... APP_URL=https://<backend-url> pnpm stripe:setup`. This creates the products, the monthly and yearly prices (looked up by `sv_<plan>_<monthly|yearly>`), the billing portal settings, and the webhook. It prints the webhook signing secret.
+3. `firebase apphosting:secrets:set stripe-secret-key` and `firebase apphosting:secrets:set stripe-webhook-secret`, then uncomment both in `apps/web/apphosting.yaml` and let it roll out.
+4. Test with card `4242 4242 4242 4242` on the Plan page.
+
+**PO and invoice billing** (Business, annual): in the Stripe dashboard, create the subscription for the customer with "Email invoice to the customer to pay manually" and the net terms you agreed. Add `orgId` (from Firestore) to the subscription's metadata. The webhook does the rest.
 
 ## Tests
 

@@ -23,3 +23,12 @@ env:
   # - variable: AUTH_SAME_ORIGIN
   #   value: "1"
   #   availability: [BUILD]
+  # Stripe billing (README, Billing). Uncomment once both secrets exist:
+  #   firebase apphosting:secrets:set stripe-secret-key
+  #   firebase apphosting:secrets:set stripe-webhook-secret
+  # - variable: STRIPE_SECRET_KEY
+  #   secret: stripe-secret-key
+  #   availability: [RUNTIME]
+  # - variable: STRIPE_WEBHOOK_SECRET
+  #   secret: stripe-webhook-secret
+  #   availability: [RUNTIME]
