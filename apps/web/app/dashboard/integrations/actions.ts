@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { assertFeature, integrationInputSchema, INTEGRATION_LABELS, type Feature, type IntegrationType, type Page } from "@systemvigil/core";
+import { assertFeature, integrationInputSchema, INTEGRATION_FEATURE, INTEGRATION_LABELS, X_POST_URL, xCredentialsSchema, type IntegrationType, type Page } from "@systemvigil/core";
 import {
   appUrl,
   createIntegration,
@@ -11,16 +11,15 @@ import {
   sendTest,
   updateIntegration,
   withId,
+  xVerify,
 } from "@systemvigil/db";
 import type { Session } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
 import { attempt, audit, list, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
-const FEATURE: Record<IntegrationType, Feature> = { webhook: "webhookNotifications", slack: "slack", msteams: "msTeams" };
-
 async function assertPlanAllows(s: Session, type: IntegrationType) {
-  assertFeature(await getEntitlements(s.orgId), FEATURE[type], `${INTEGRATION_LABELS[type]} notifications`);
+  assertFeature(await getEntitlements(s.orgId), INTEGRATION_FEATURE[type], `${INTEGRATION_LABELS[type]} notifications`);
 }
 
 async function load(s: Session, id: string) {
@@ -30,11 +29,13 @@ async function load(s: Session, id: string) {
 }
 
 function parse(fd: FormData) {
+  const isX = str(fd, "type") === "x";
   return integrationInputSchema.parse({
     type: str(fd, "type"),
     name: str(fd, "name"),
-    url: str(fd, "url"),
-    audience: str(fd, "audience") || "public",
+    // X: fixed endpoint, and public updates only (it's a public account).
+    url: isX ? X_POST_URL : str(fd, "url"),
+    audience: isX ? "public" : str(fd, "audience") || "public",
     componentIds: list(fd, "componentIds"),
     groupIds: list(fd, "groupIds"),
     events: list(fd, "events"),
@@ -59,12 +60,36 @@ export async function saveIntegration(_: ActionResult, fd: FormData): Promise<Ac
       revalidatePath("/dashboard/integrations");
       return "Saved";
     }
+    if (input.type === "x") throw new Error("Use the Connect X form");
     const created = await createIntegration(s.orgId, input);
     await audit(s, "integration.created", { type: "integration", id: created.id, name: input.name }, details);
     revalidatePath("/dashboard/integrations");
     return created.secret
       ? `Added ${input.name}. Its signing secret is under "Signing secret" on the card.`
       : `Added ${input.name}. Use "Send test" to check it.`;
+  });
+}
+
+/** Connect an X account with the customer's own app keys. We check them with X before saving. */
+export async function connectX(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    await assertPlanAllows(s, "x");
+    const credentials = xCredentialsSchema.parse({
+      apiKey: str(fd, "apiKey"),
+      apiSecret: str(fd, "apiSecret"),
+      accessToken: str(fd, "accessToken"),
+      accessSecret: str(fd, "accessSecret"),
+    });
+    fd.set("type", "x");
+    const v = await xVerify(credentials);
+    if (!v.ok) throw new Error(`Couldn't connect: ${v.error}`);
+    if (!str(fd, "name")) fd.set("name", `@${v.handle}`);
+    const input = parse(fd);
+    const created = await createIntegration(s.orgId, input, Date.now(), { credentials, handle: v.handle });
+    await audit(s, "integration.created", { type: "integration", id: created.id, name: input.name }, { kind: INTEGRATION_LABELS.x, account: `@${v.handle}`, events: input.events.length });
+    revalidatePath("/dashboard/integrations");
+    return `Connected @${v.handle}. Public updates you choose below will be posted there.`;
   });
 }
 
@@ -108,6 +133,7 @@ export async function testIntegration(_: ActionResult, fd: FormData): Promise<Ac
     const r = await sendTest(s.orgId, id, { name: page.name, url: appUrl(`/s/${page.slug}`), brandColor: page.branding.brandColor });
     revalidatePath("/dashboard/integrations");
     if (!r.ok) throw new Error(`Test failed: ${r.error ?? `HTTP ${r.status}`}`);
+    if (existing.type === "x") return "Keys work. Nothing was posted.";
     return `Test delivered${r.status ? ` (HTTP ${r.status})` : ""}`;
   });
 }

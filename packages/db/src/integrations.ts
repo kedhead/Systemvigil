@@ -6,7 +6,9 @@ import {
   SAMPLE_EVENT,
   integrationMatches,
   payloadFor,
+  xPostText,
   type Integration,
+  type XCredentials,
   type IntegrationInput,
   type OutboundEvent,
   type EventKind,
@@ -14,6 +16,7 @@ import {
 } from "@systemvigil/core";
 import { recordAudit } from "./audit";
 import { assertPublicHost } from "./net";
+import { xPost, xVerify } from "./x";
 import { refs, withId } from "./refs";
 
 const USER_AGENT = "SystemVigil-Webhooks/1.0 (+https://systemvigil.com)";
@@ -28,9 +31,16 @@ export function newWebhookSecret(): string {
   return `whsec_${randomBytes(24).toString("base64url")}`;
 }
 
-export async function createIntegration(orgId: string, input: IntegrationInput, now = Date.now()): Promise<{ id: string; secret: string | null }> {
+export async function createIntegration(
+  orgId: string,
+  input: IntegrationInput,
+  now = Date.now(),
+  x?: { credentials: XCredentials; handle: string },
+): Promise<{ id: string; secret: string | null }> {
   const secret = input.type === "webhook" ? newWebhookSecret() : null;
-  const ref = await refs.integrations(orgId).add({ ...input, secret, enabled: true, failures: 0, lastDelivery: null, createdAt: now, updatedAt: now } satisfies Omit<Integration, "id">);
+  if (input.type === "x" && !x) throw new Error("Connect an X account first");
+  const extra = input.type === "x" ? { xCredentials: x!.credentials, xHandle: x!.handle, audience: "public" as const } : {};
+  const ref = await refs.integrations(orgId).add({ ...input, secret, ...extra, enabled: true, failures: 0, lastDelivery: null, createdAt: now, updatedAt: now } satisfies Omit<Integration, "id">);
   return { id: ref.id, secret };
 }
 
@@ -84,8 +94,21 @@ async function post(url: string, body: string, headers: Record<string, string>):
 const retryable = (r: DeliveryResult) => !r.ok && (r.status === null || r.status === 429 || r.status >= 500);
 
 /** Send one event to one integration, with one retry for network errors, 429 and 5xx. */
-export async function deliver(i: Pick<Integration, "type" | "url" | "secret">, event: OutboundEvent): Promise<DeliveryResult & { deliveryId: string }> {
+export async function deliver(i: Pick<Integration, "type" | "url" | "secret" | "xCredentials">, event: OutboundEvent): Promise<DeliveryResult & { deliveryId: string }> {
   const deliveryId = randomUUID();
+  if (i.type === "x") {
+    // Internal updates never go to a public X account, whatever the settings say.
+    if (event.internal) return { ok: false, status: null, error: "Internal update not posted to X", deliveryId };
+    if (!i.xCredentials) return { ok: false, status: null, error: "X account keys are missing. Delete and reconnect it.", deliveryId };
+    const text = xPostText(event);
+    let r = await xPost(i.xCredentials, text);
+    // One retry for network errors and 5xx (not 429: that won't clear in a second).
+    if (!r.ok && (r.status === null || r.status >= 500)) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      r = await xPost(i.xCredentials, text);
+    }
+    return { ...r, deliveryId };
+  }
   const body = JSON.stringify(payloadFor(i.type, event, deliveryId));
   const headers: Record<string, string> =
     i.type === "webhook"
@@ -151,7 +174,15 @@ export async function sendTest(orgId: string, id: string, page: OutboundEvent["p
   const snap = await refs.integrations(orgId).doc(id).get();
   if (!snap.exists) throw new Error("Integration not found");
   const i = withId<Integration>(snap);
-  const r = await deliver(i, SAMPLE_EVENT(page, now));
+  // X: check the keys instead of posting a test to a public account.
+  const r: DeliveryResult = i.type === "x"
+    ? await (async () => {
+        if (!i.xCredentials) return { ok: false, status: null, error: "X account keys are missing" };
+        const v = await xVerify(i.xCredentials);
+        if (v.ok && v.handle !== i.xHandle) await snap.ref.update({ xHandle: v.handle });
+        return v.ok ? { ok: true, status: 200, error: null } : { ok: false, status: v.status, error: v.error };
+      })()
+    : await deliver(i, SAMPLE_EVENT(page, now));
   await refs.integrations(orgId).doc(id).update({ lastDelivery: { at: now, ok: r.ok, status: r.status, error: r.error }, ...(r.ok ? { failures: 0 } : { failures: FieldValue.increment(1) }) });
   return r;
 }

@@ -5,6 +5,7 @@ import {
   entitlementsFor,
   overallStatus,
   hasFeature,
+  INTEGRATION_FEATURE,
   planRecipients,
   planAllowsPush,
   pushContent,
@@ -215,7 +216,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
     page: { name: page.name, url: appUrl(`/s/${page.slug}`), brandColor: page.branding.brandColor, overall: overallStatus(comps.map((c) => c.status)) },
     components: event.componentIds.map((id) => ({ id, name: compNames.get(id) ?? id })),
     at: now, window: event.window ?? null, componentIds: event.componentIds, toSubscribers: wantSubs,
-  }, groupOf, (type) => hasFeature(ent, type === "webhook" ? "webhookNotifications" : type === "slack" ? "slack" : "msTeams"), now).catch((e) => {
+  }, groupOf, (type) => hasFeature(ent, INTEGRATION_FEATURE[type]), now).catch((e) => {
     console.error("[notify] integrations failed", e);
     return { delivered: 0, failed: 0 };
   });

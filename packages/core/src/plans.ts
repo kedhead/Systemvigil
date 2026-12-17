@@ -231,7 +231,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
  * Features that work today. The rest show as "soon" on the Plan page; add each
  * one here in the PR that ships it.
  */
-export const LIVE_FEATURES: ReadonlySet<Feature> = new Set<Feature>(["statusAutomation", "emailNotifications", "push", "auditTrail", "poInvoicing", "rss", "ical", "statusBadge", "statsWidget", "webhookNotifications", "slack", "msTeams", "developerApi", "containers", "locationMap", "externalMonitoring"]);
+export const LIVE_FEATURES: ReadonlySet<Feature> = new Set<Feature>(["statusAutomation", "emailNotifications", "push", "auditTrail", "poInvoicing", "rss", "ical", "statusBadge", "statsWidget", "webhookNotifications", "slack", "msTeams", "developerApi", "containers", "locationMap", "externalMonitoring", "xBroadcast"]);
 
 export function featuresAddedBy(id: PlanId): Feature[] {
   const i = PLAN_IDS.indexOf(id);

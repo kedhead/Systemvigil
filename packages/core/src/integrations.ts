@@ -1,19 +1,42 @@
 /**
- * Outbound integrations: generic webhooks, Slack and Microsoft Teams.
+ * Outbound integrations: generic webhooks, Slack, Microsoft Teams and X.
  * Pure parts only (types, matching, message formats). Sending lives in db.
  */
 import { z } from "zod";
 import { scopeMatches } from "./logic";
+import type { Feature } from "./plans";
 import { EVENT_KINDS, INCIDENT_IMPACTS, type ComponentStatus, type EventKind, type IncidentImpact } from "./types";
 
-export const INTEGRATION_TYPES = ["webhook", "slack", "msteams"] as const;
+export const INTEGRATION_TYPES = ["webhook", "slack", "msteams", "x"] as const;
 export type IntegrationType = (typeof INTEGRATION_TYPES)[number];
+/** Types set up through the generic URL form (X has its own form). */
+export const URL_INTEGRATION_TYPES = ["webhook", "slack", "msteams"] as const satisfies readonly IntegrationType[];
 
 export const INTEGRATION_LABELS: Record<IntegrationType, string> = {
   webhook: "Webhook",
   slack: "Slack",
   msteams: "Microsoft Teams",
+  x: "X (Twitter)",
 };
+
+/** Plan feature each integration type needs. */
+export const INTEGRATION_FEATURE: Record<IntegrationType, Feature> = {
+  webhook: "webhookNotifications",
+  slack: "slack",
+  msteams: "msTeams",
+  x: "xBroadcast",
+};
+
+/** Where X posts go. Fixed: we never post anywhere a customer typed. */
+export const X_POST_URL = "https://api.x.com/2/tweets";
+
+/** The customer's own X app keys (OAuth 1.0a user context). Server-only, never sent to a browser. */
+export interface XCredentials {
+  apiKey: string;
+  apiSecret: string;
+  accessToken: string;
+  accessSecret: string;
+}
 
 /**
  * public   = like a subscriber: public updates only, and only when the update is
@@ -29,6 +52,10 @@ export interface Integration {
   url: string;
   /** Webhooks only: HMAC signing secret, shown once to the admin. */
   secret?: string | null;
+  /** X only: the account we post as (checked when connected). */
+  xHandle?: string | null;
+  /** X only: the customer's keys. Never shown again after saving. */
+  xCredentials?: XCredentials | null;
   audience: IntegrationAudience;
   componentIds: string[];
   groupIds: string[];
@@ -54,6 +81,7 @@ export function integrationUrlProblem(type: IntegrationType, raw: string): strin
   if (u.protocol !== "https:") return "The URL must start with https://";
   if (u.username || u.password) return "Leave the username and password out of the URL";
   const host = u.hostname.toLowerCase();
+  if (type === "x" && raw !== X_POST_URL) return "X posts go to the X API only";
   if (type === "slack" && host !== "hooks.slack.com") return "Slack webhook URLs start with https://hooks.slack.com/";
   if (type === "msteams" && !/(\.webhook\.office\.com|\.logic\.azure\.com|\.powerplatform\.com|\.powerautomate\.com)$/.test(host)) {
     return "Use the URL from a Teams Workflows \"webhook request\" trigger (…logic.azure.com, …powerplatform.com or …webhook.office.com)";
@@ -226,8 +254,51 @@ export function teamsMessage(e: OutboundEvent) {
   };
 }
 
+/**
+ * X counts every URL as 23 characters and most non-Latin characters and emoji
+ * as 2. We count anything outside Latin-1 as 2 to stay safely under 280.
+ */
+export function tweetLength(text: string): number {
+  let n = 0;
+  for (const part of text.split(/(https?:\/\/\S+)/)) {
+    if (/^https?:\/\//.test(part)) n += 23;
+    else for (const ch of part) n += ch.codePointAt(0)! <= 0xff ? 1 : 2;
+  }
+  return n;
+}
+
+const X_EMOJI: Record<EventKind, string> = {
+  "incident.created": "🔴",
+  "incident.updated": "🟠",
+  "incident.resolved": "✅",
+  "maintenance.scheduled": "🗓️",
+  "maintenance.started": "🔧",
+  "maintenance.completed": "✅",
+};
+
+/** One post: headline, as much of the message as fits, then the link. Always ≤ 280 by X's count. */
+export function xPostText(e: OutboundEvent): string {
+  const head = `${X_EMOJI[e.kind]} ${HEAD[e.kind]}: ${e.title}`;
+  const tail = `\n\n${e.url}`;
+  const budget = 280 - tweetLength(tail);
+  const fit = (s: string, max: number) => {
+    if (tweetLength(s) <= max) return s;
+    let out = "";
+    for (const ch of s) {
+      if (tweetLength(`${out}${ch}…`) > max) break;
+      out += ch;
+    }
+    return `${out.trimEnd()}…`;
+  };
+  const top = fit(head, budget);
+  const room = budget - tweetLength(top) - 2;
+  const extra = when(e) ?? e.message.replace(/\s+/g, " ").trim();
+  const body = extra && room > 20 ? `\n\n${fit(extra, room)}` : "";
+  return `${top}${body}${tail}`;
+}
+
 export function payloadFor(type: IntegrationType, e: OutboundEvent, deliveryId: string): unknown {
-  return type === "slack" ? slackMessage(e) : type === "msteams" ? teamsMessage(e) : webhookPayload(e, deliveryId);
+  return type === "slack" ? slackMessage(e) : type === "msteams" ? teamsMessage(e) : type === "x" ? { text: xPostText(e) } : webhookPayload(e, deliveryId);
 }
 
 export const SAMPLE_EVENT = (page: OutboundEvent["page"], now: number): OutboundEvent => ({
@@ -244,3 +315,11 @@ export const SAMPLE_EVENT = (page: OutboundEvent["page"], now: number): Outbound
   at: now,
 });
 
+
+const xKey = z.string().trim().min(10, "Paste the full key").max(200).regex(/^[A-Za-z0-9_-]+$/, "Keys are letters, digits, - and _ only");
+export const xCredentialsSchema = z.object({
+  apiKey: xKey,
+  apiSecret: xKey,
+  accessToken: z.string().trim().min(10, "Paste the full token").max(200).regex(/^[0-9]+-[A-Za-z0-9]+$/, "Access tokens look like 12345-AbC…"),
+  accessSecret: xKey,
+});
