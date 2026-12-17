@@ -5,6 +5,7 @@ import {
   entitlementsFor,
   overallStatus,
   hasFeature,
+  activeHost,
   INTEGRATION_FEATURE,
   planRecipients,
   planAllowsPush,
@@ -32,6 +33,7 @@ import { appUrl, getMailer, renderEmail, type EmailMessage } from "./email";
 import { activeDevicesFor, dropStaleDevices } from "./devices";
 import { getPushSender } from "./push";
 import { deliverToIntegrations } from "./integrations";
+import { publicPageUrl } from "./feeds";
 import { refs, withId } from "./refs";
 
 export interface NotifyEvent {
@@ -129,11 +131,13 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
       return where.length ? `${c.name} (${where.join(", ")})` : c.name;
     })
     .filter(Boolean) as string[];
-  const publicUrl = appUrl(`/s/${page.slug}${event.path}`);
+  const host = activeHost(page);
+  const pub = (path: string) => publicPageUrl(page.slug, path, host);
+  const publicUrl = pub(event.path);
   const dashUrl = appUrl(event.dashboardPath ?? "/dashboard");
   const heading = `${event.internal ? "[Internal] " : ""}${HEADINGS[event.kind]}: ${event.title}`;
   const affectedLine = affected.length ? `Affected: ${affected.join(", ")}` : "";
-  const fileUrl = (id: string) => appUrl(`/s/${page.slug}/files/${id}`);
+  const fileUrl = (id: string) => pub(`/files/${id}`);
   const bodyHtml = event.body ? richToHtml(event.body, { mode: "email", fileUrl, linkColor: page.branding.brandColor }) : undefined;
   // With a rich body, `message` is its plain-text twin (used for the text part).
   const lead = [event.body ? "" : event.message, event.footnote ?? ""];
@@ -148,7 +152,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
 
   const toMessage = (r: Recipient): EmailMessage => {
     if (r.kind === "subscriber") {
-      const unsubscribeUrl = appUrl(`/s/${page.slug}/unsubscribe?id=${r.subscriberId}&t=${r.subscriberToken}`);
+      const unsubscribeUrl = pub(`/unsubscribe?id=${r.subscriberId}&t=${r.subscriberToken}`);
       const { html, text } = renderEmail({
         brandColor: page.branding.brandColor,
         pageName: page.name,
@@ -160,7 +164,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
         footer: `You're subscribed to ${page.name} status updates.`,
         unsubscribeUrl,
       });
-      const oneClickUnsubscribeUrl = appUrl(`/s/${page.slug}/unsubscribe/one-click?id=${r.subscriberId}&t=${r.subscriberToken}`);
+      const oneClickUnsubscribeUrl = pub(`/unsubscribe/one-click?id=${r.subscriberId}&t=${r.subscriberToken}`);
       return { to: r.email, subject: `[${page.name}] ${heading}`, html, text, oneClickUnsubscribeUrl };
     }
     const why = r.kind === "personal" ? `Matched your alert rule "${r.ruleName}".` : `Sent to you as part of the ${r.teamName} team.`;
@@ -213,7 +217,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
   const hooks = await deliverToIntegrations(orgId, pageId, {
     kind: event.kind, id: event.refId, title: event.title, status: event.badge, impact: event.impact, message: event.message,
     internal: !!event.internal, url: event.internal ? dashUrl : publicUrl,
-    page: { name: page.name, url: appUrl(`/s/${page.slug}`), brandColor: page.branding.brandColor, overall: overallStatus(comps.map((c) => c.status)) },
+    page: { name: page.name, url: pub(""), brandColor: page.branding.brandColor, overall: overallStatus(comps.map((c) => c.status)) },
     components: event.componentIds.map((id) => ({ id, name: compNames.get(id) ?? id })),
     at: now, window: event.window ?? null, componentIds: event.componentIds, toSubscribers: wantSubs,
   }, groupOf, (type) => hasFeature(ent, INTEGRATION_FEATURE[type]), now).catch((e) => {

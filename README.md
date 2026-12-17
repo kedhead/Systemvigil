@@ -104,6 +104,26 @@ Setup (test mode first, then repeat with live keys):
 
 **PO and invoice billing** (Business, annual): in the Stripe dashboard, create the subscription for the customer with "Email invoice to the customer to pay manually" and the net terms you agreed, using the `sv_business_yearly` price. Add `orgId` (from Firestore) to the subscription's metadata, and put their PO number in an invoice custom field so it prints on the PDF. Turn on bank transfers (Settings → Payment methods) and invoice reminders (Billing → Invoices) for these customers. The webhook does the rest, and links the Stripe customer to the org so its owners can open Manage billing.
 
+## Custom domains
+
+Customers connect `status.theirco.com` in Page settings. They add our ownership TXT record
+(`_systemvigil.<host>`), then we link the domain to the App Hosting backend through the App
+Hosting API and show the A/CNAME records App Hosting asks for. The worker re-checks every
+5 minutes; once App Hosting reports the certificate active, `proxy.ts` routes the host to the page.
+
+One-time setup (Cloud Shell):
+
+```sh
+gcloud services enable firebaseapphosting.googleapis.com --project systemvigil-61416
+gcloud projects add-iam-policy-binding systemvigil-61416 \
+  --member=serviceAccount:firebase-app-hosting-compute@systemvigil-61416.iam.gserviceaccount.com \
+  --role=roles/firebaseapphosting.admin
+```
+
+`APPHOSTING_BACKEND` is set in `apps/web/apphosting.yaml`, and `scripts/deploy-worker.sh` sets it
+on the worker and grants the worker the same role. Without it (local dev) a domain goes live as
+soon as its TXT record is found.
+
 ## Tests
 
 ```bash

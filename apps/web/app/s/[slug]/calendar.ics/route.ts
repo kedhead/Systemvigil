@@ -9,7 +9,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ slug: stri
   if (!hasFeature(await getEntitlements(ctx.orgId), "ical")) {
     return new Response("This status page doesn't publish a calendar.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
-  const url = publicPageUrl(ctx.summary.page.slug, "/calendar.ics");
+  const url = publicPageUrl(ctx.summary.page.slug, "/calendar.ics", ctx.summary.page.host);
   const body = renderIcs({ ...ctx.meta, feedUrl: url, host: new URL(url).host }, ctx.items);
   return new Response(body, {
     headers: {

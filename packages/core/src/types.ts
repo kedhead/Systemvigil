@@ -101,7 +101,9 @@ export interface Page {
   orgId: string;
   name: string;
   slug: string;
-  customDomain?: string;
+  customDomain?: string | null;
+  /** Custom domain setup and status (see domains.ts). */
+  domain?: import("./domains").PageDomain | null;
   homepageUrl?: string;
   branding: Branding;
   createdAt: number;
@@ -346,7 +348,10 @@ export interface PageLocation {
 
 /** Denormalized public view of a page: the public page is one doc read. */
 export interface PageSummary {
-  page: Pick<Page, "id" | "name" | "slug" | "homepageUrl" | "branding">;
+  page: Pick<Page, "id" | "name" | "slug" | "homepageUrl" | "branding"> & {
+    /** Active custom domain, used for absolute links. */
+    host?: string | null;
+  };
   overall: ComponentStatus;
   groups: ComponentGroup[];
   components: Array<Pick<Component, "id" | "name" | "description" | "groupId" | "status" | "order" | "locationIds" | "locationStatus"> & { uptime: UptimeDay[] }>;

@@ -19,6 +19,7 @@ import {
   setComponentStatus,
   recomputeComponentStatuses,
   refs,
+  runDomainChecks,
   runExternalSources,
   transitionMaintenance,
   withId,
@@ -176,7 +177,11 @@ export async function runRollups(now = Date.now()) {
     const [, orgId, , pageId] = path.split("/");
     await rebuildSummary(orgId!, pageId!, now).catch((e) => console.error("[worker] summary", path, e));
   }
-  return { components: updated, pages: pages.size };
+  const domains = await runDomainChecks(now).catch((e) => {
+    console.error("[worker] domains", e);
+    return null;
+  });
+  return { components: updated, pages: pages.size, domains };
 }
 
 export async function tick(now = Date.now()) {

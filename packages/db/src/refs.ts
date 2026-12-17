@@ -26,6 +26,7 @@ export const refs = {
   invites: () => firestore().collection("invites"),
   apiKeys: () => firestore().collection("apiKeys"),
   externalSources: () => firestore().collection("externalSources"),
+  domain: (hostname: string) => firestore().doc(`domains/${hostname}`),
   slug: (slug: string) => firestore().doc(`slugs/${slug}`),
   notifications: () => firestore().collection("notifications"),
 };

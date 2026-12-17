@@ -10,6 +10,11 @@ env:
   - variable: APP_URL
     value: https://systemvigil--systemvigil-61416.us-east4.hosted.app
     availability: [BUILD, RUNTIME]
+  # Customer custom domains are linked to this backend (needs the
+  # firebaseapphosting.admin role on the App Hosting service account; README, Custom domains).
+  - variable: APPHOSTING_BACKEND
+    value: projects/systemvigil-61416/locations/us-east4/backends/systemvigil
+    availability: [RUNTIME]
   - variable: EMAIL_FROM
     value: "System Vigil <alerts@REPLACE_WITH_VERIFIED_DOMAIN>"
     availability: [RUNTIME]

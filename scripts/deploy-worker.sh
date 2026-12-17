@@ -5,6 +5,8 @@ set -euo pipefail
 PROJECT=${PROJECT:-systemvigil-61416}
 REGION=${REGION:-us-central1}
 APP_URL=${APP_URL:?set APP_URL to the App Hosting URL}
+# App Hosting backend that customer custom domains are linked to.
+APPHOSTING_BACKEND=${APPHOSTING_BACKEND:-projects/$PROJECT/locations/us-east4/backends/systemvigil}
 gcloud config set project "$PROJECT"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com secretmanager.googleapis.com
 gcloud artifacts repositories describe systemvigil --location "$REGION" >/dev/null 2>&1 || \
@@ -20,8 +22,14 @@ gcloud secrets describe resend-api-key >/dev/null 2>&1 && SECRETS="$SECRETS,RESE
 gcloud run deploy systemvigil-worker \
   --image "$REGION-docker.pkg.dev/$PROJECT/systemvigil/worker:latest" \
   --region "$REGION" --no-allow-unauthenticated --min-instances 0 --max-instances 2 \
-  --set-env-vars "APP_URL=$APP_URL,FIREBASE_PROJECT_ID=$PROJECT" \
+  --set-env-vars "APP_URL=$APP_URL,FIREBASE_PROJECT_ID=$PROJECT,APPHOSTING_BACKEND=$APPHOSTING_BACKEND" \
   --set-secrets "$SECRETS"
+
+# Let the worker link customer domains to App Hosting.
+gcloud services enable firebaseapphosting.googleapis.com
+RUN_SA=$(gcloud run services describe systemvigil-worker --region "$REGION" --format 'value(spec.template.spec.serviceAccountName)')
+[ -n "$RUN_SA" ] || RUN_SA="$(gcloud projects describe "$PROJECT" --format 'value(projectNumber)')-compute@developer.gserviceaccount.com"
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RUN_SA" --role roles/firebaseapphosting.admin --condition None >/dev/null
 
 URL=$(gcloud run services describe systemvigil-worker --region "$REGION" --format 'value(status.url)')
 SA="scheduler-invoker@$PROJECT.iam.gserviceaccount.com"

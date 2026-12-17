@@ -6,8 +6,9 @@ export const FEED_CACHE = "public, max-age=60, s-maxage=60, stale-while-revalida
 export async function feedContext(slug: string) {
   const res = await getSummaryBySlug(slug.toLowerCase());
   if (!res) return null;
-  const items = await loadFeedItems(res.orgId, res.pageId, res.summary.page.slug);
-  const pageUrl = publicPageUrl(res.summary.page.slug);
+  const host = res.summary.page.host ?? null;
+  const items = await loadFeedItems(res.orgId, res.pageId, res.summary.page.slug, Date.now(), host);
+  const pageUrl = publicPageUrl(res.summary.page.slug, "", host);
   return {
     ...res,
     items,
