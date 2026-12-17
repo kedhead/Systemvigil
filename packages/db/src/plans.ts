@@ -1,4 +1,4 @@
-import { assertWithinLimit, entitlementsFor, type Entitlements, type LimitKey, type Org } from "@systemvigil/core";
+import { assertWithinLimit, entitlementsFor, inviteIsOpen, type Entitlements, type Invite, type LimitKey, type Org } from "@systemvigil/core";
 import { refs } from "./refs";
 
 /** What the org's plan (or trial) allows right now. */
@@ -21,7 +21,11 @@ export async function getUsage(orgId: string): Promise<Record<LimitKey, number>>
   const [pages, subscribers, members, monitors] = await Promise.all([
     org.collection("pages").count().get().then((s) => s.data().count),
     countConfirmedSubscribers(orgId),
-    refs.members(orgId).count().get().then((s) => s.data().count),
+    // Seats: members plus invitations that can still be accepted.
+    Promise.all([
+      refs.members(orgId).count().get(),
+      refs.invites().where("orgId", "==", orgId).get(),
+    ]).then(([m, i]) => m.data().count + i.docs.filter((d) => inviteIsOpen(d.data() as Invite, Date.now())).length),
     refs.monitors(orgId).count().get().then((s) => s.data().count),
   ]);
   return { pages, subscribers, members, metrics: 0, monitors };

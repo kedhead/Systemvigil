@@ -63,7 +63,7 @@ export default async function Page() {
             </div>
           ))}
         </div>
-        <p className="hint mt-4">Uptime checks can run as often as every {fmtSeconds(plan.minCheckIntervalSeconds)}. Subscribers count once they confirm.</p>
+        <p className="hint mt-4">Uptime checks can run as often as every {fmtSeconds(plan.minCheckIntervalSeconds)}. Subscribers count once they confirm. Pending invitations take a seat until they expire.</p>
       </section>
 
       <h2 className="mb-3 font-semibold">Plans</h2>

@@ -23,7 +23,14 @@ function friendly(e: unknown) {
   return e instanceof Error ? e.message : "Something went wrong.";
 }
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+const NEXT_KEY = "sv-next";
+
+/** Only same-site paths, so the link can't bounce people to another site. */
+function safeNext(v: string | null | undefined): string | null {
+  return v && v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") ? v : null;
+}
+
+export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +41,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     const idToken = await cred.user.getIdToken();
     const res = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) });
     if (!res.ok) throw new Error("Could not start your session.");
-    router.push("/dashboard");
+    // Google may have sent us away and back (redirect sign-in), so the target is also kept in sessionStorage.
+    const target = safeNext(next) ?? safeNext(sessionStorage.getItem(NEXT_KEY)) ?? "/dashboard";
+    sessionStorage.removeItem(NEXT_KEY);
+    router.push(target);
     router.refresh();
   }
 
@@ -43,6 +53,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   // on the tap, the popup opens too late and Safari blocks it.
   // This also finishes a redirect sign-in when we come back from Google.
   useEffect(() => {
+    if (safeNext(next)) sessionStorage.setItem(NEXT_KEY, next!);
     const a = clientAuth();
     getRedirectResult(a)
       .then((cred) => {
@@ -119,7 +130,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           </button>
         </div>
         <p className="mt-5 text-center text-sm text-slate-500">
-          {mode === "login" ? (<>New here? <Link className="font-medium text-indigo-600" href="/signup">Create an account</Link></>) : (<>Have an account? <Link className="font-medium text-indigo-600" href="/login">Sign in</Link></>)}
+          {mode === "login" ? (<>New here? <Link className="font-medium text-indigo-600" href={safeNext(next) ? `/signup?next=${encodeURIComponent(next!)}` : "/signup"}>Create an account</Link></>) : (<>Have an account? <Link className="font-medium text-indigo-600" href={safeNext(next) ? `/login?next=${encodeURIComponent(next!)}` : "/login"}>Sign in</Link></>)}
         </p>
       </div>
     </div>
