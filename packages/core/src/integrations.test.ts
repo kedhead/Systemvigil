@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { integrationInputSchema, integrationMatches, integrationUrlProblem, slackMessage, teamsMessage, webhookPayload, type OutboundEvent } from "./integrations";
+import { integrationInputSchema, integrationMatches, integrationUrlProblem, slackMessage, teamsMessage, tweetLength, webhookPayload, X_POST_URL, xCredentialsSchema, xPostText, type OutboundEvent } from "./integrations";
 
 const base = { enabled: true, audience: "public" as const, events: ["incident.created", "incident.resolved"] as const, impacts: ["major", "critical"] as const, componentIds: [], groupIds: [] };
 const groupOf = new Map<string, string | null>([["api", "core"], ["web", null]]);
@@ -71,5 +71,42 @@ describe("payloads", () => {
     expect(card.body[0].style).toBe("attention");
     expect(card.body[2].facts).toContainEqual({ title: "Impact", value: "critical" });
     expect(card.actions[0].url).toBe(e.url);
+  });
+});
+
+describe("X posts", () => {
+  const page = { name: "Acme", url: "https://sv.app/s/acme", brandColor: "#000" };
+  const xev = (over: Partial<OutboundEvent> = {}): OutboundEvent => ({
+    kind: "incident.created" as const, id: "i", title: "Login errors", status: "Investigating", impact: "major" as const,
+    message: "We're looking into failed logins.", internal: false, url: "https://sv.app/s/acme/incidents/i", page, components: [], at: 0, ...over,
+  });
+  it("counts URLs as 23 and wide characters as 2", () => {
+    expect(tweetLength("hi https://example.com/a/very/long/path/that/goes/on")).toBe(3 + 23);
+    expect(tweetLength("🔴 é")).toBe(2 + 1 + 1);
+  });
+  it("puts headline, message and link in one post", () => {
+    expect(xPostText(xev())).toBe("🔴 New incident: Login errors\n\nWe're looking into failed logins.\n\nhttps://sv.app/s/acme/incidents/i");
+  });
+  it("truncates long messages and titles to fit 280", () => {
+    const long = xPostText(xev({ message: "word ".repeat(200), title: "T".repeat(50) }));
+    expect(tweetLength(long)).toBeLessThanOrEqual(280);
+    expect(long).toContain("…");
+    expect(long.endsWith("https://sv.app/s/acme/incidents/i")).toBe(true);
+    const huge = xPostText(xev({ title: "日本".repeat(200) }));
+    expect(tweetLength(huge)).toBeLessThanOrEqual(280);
+    expect(huge.endsWith("https://sv.app/s/acme/incidents/i")).toBe(true);
+  });
+  it("shows the window for maintenance", () => {
+    const t = xPostText(xev({ kind: "maintenance.scheduled", window: { start: Date.UTC(2026, 11, 20, 2), end: Date.UTC(2026, 11, 20, 4) } }));
+    expect(t).toContain("Maintenance scheduled");
+    expect(t).toContain("UTC");
+  });
+  it("only accepts the X API as the URL", () => {
+    expect(integrationUrlProblem("x", X_POST_URL)).toBeNull();
+    expect(integrationUrlProblem("x", "https://evil.example/2/tweets")).toMatch(/X API/);
+  });
+  it("validates key shapes", () => {
+    expect(xCredentialsSchema.safeParse({ apiKey: "abcdefghijk", apiSecret: "abcdefghijk", accessToken: "12345-abcdefghij", accessSecret: "abcdefghijk" }).success).toBe(true);
+    expect(xCredentialsSchema.safeParse({ apiKey: "abc def ghijk", apiSecret: "x", accessToken: "nope", accessSecret: "" }).success).toBe(false);
   });
 });

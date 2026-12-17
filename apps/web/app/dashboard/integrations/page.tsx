@@ -1,12 +1,13 @@
 import {
   cheapestPlanWith,
   hasFeature,
+  INTEGRATION_FEATURE,
   INTEGRATION_LABELS,
   INTEGRATION_TYPES,
+  URL_INTEGRATION_TYPES,
   MAX_INTEGRATION_FAILURES,
   type Component,
   type ComponentGroup,
-  type Feature,
   type Integration,
   type IntegrationType,
 } from "@systemvigil/core";
@@ -20,16 +21,17 @@ import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-for
 import { ComponentPicker } from "@/components/component-picker";
 import { EVENT_LABEL, EventChips, GroupChips, ImpactChips } from "@/components/alert-fields";
 import { timeAgo } from "@/components/status";
-import { removeIntegration, rotateSecret, saveIntegration, testIntegration, toggleIntegration } from "./actions";
+import { connectX, removeIntegration, rotateSecret, saveIntegration, testIntegration, toggleIntegration } from "./actions";
 
 export const metadata = { title: "Integrations" };
 
-const FEATURE: Record<IntegrationType, Feature> = { webhook: "webhookNotifications", slack: "slack", msteams: "msTeams" };
+const FEATURE = INTEGRATION_FEATURE;
 
 const URL_HINT: Record<IntegrationType, string> = {
   webhook: "Any https endpoint. We POST JSON, signed with a secret you'll see after saving.",
   slack: "In Slack: Apps → Incoming Webhooks → Add to a channel, then paste the https://hooks.slack.com/… URL.",
   msteams: "In Teams: the channel's ⋯ → Workflows → \"Post to a channel when a webhook request is received\", then paste the URL it gives you.",
+  x: "Posts go to your X account through your own X developer app.",
 };
 
 function IntegrationForm({ integration, groups, components, allowed }: { integration?: Integration; groups: ComponentGroup[]; components: Component[]; allowed: Record<IntegrationType, boolean> }) {
@@ -44,7 +46,7 @@ function IntegrationForm({ integration, groups, components, allowed }: { integra
             <input className="input" value={INTEGRATION_LABELS[i.type]} disabled readOnly />
           ) : (
             <select name="type" className="input" defaultValue="slack">
-              {INTEGRATION_TYPES.map((t) => (
+              {URL_INTEGRATION_TYPES.map((t) => (
                 <option key={t} value={t} disabled={!allowed[t]}>
                   {INTEGRATION_LABELS[t]}{allowed[t] ? "" : ` (${cheapestPlanWith(FEATURE[t]).name} plan)`}
                 </option>
@@ -57,6 +59,9 @@ function IntegrationForm({ integration, groups, components, allowed }: { integra
           <input name="name" className="input" defaultValue={i?.name} placeholder="e.g. #ops-alerts, PagerDuty, Partner portal" required />
         </div>
       </div>
+      {i?.type === "x" ? (
+        <p className="hint">Posting as <strong>@{i.xHandle}</strong>. Only public updates are posted. To use other keys, delete this and connect again.</p>
+      ) : (<>
       <div>
         <label className="label">URL</label>
         <input name="url" type="url" className="input font-mono text-xs" defaultValue={i?.url} placeholder="https://" required />
@@ -64,7 +69,7 @@ function IntegrationForm({ integration, groups, components, allowed }: { integra
           <p className="hint">{URL_HINT[i.type]}</p>
         ) : (
           <ul className="hint list-disc space-y-0.5 pl-4">
-            {INTEGRATION_TYPES.map((t) => <li key={t}><strong>{INTEGRATION_LABELS[t]}:</strong> {URL_HINT[t]}</li>)}
+            {URL_INTEGRATION_TYPES.map((t) => <li key={t}><strong>{INTEGRATION_LABELS[t]}:</strong> {URL_HINT[t]}</li>)}
           </ul>
         )}
       </div>
@@ -81,6 +86,16 @@ function IntegrationForm({ integration, groups, components, allowed }: { integra
           </label>
         </div>
       </div>
+      </>)}
+      <ScopeFields groups={groups} components={components} i={i} />
+      <SubmitButton>{i ? "Save" : "Add integration"}</SubmitButton>
+    </ActionForm>
+  );
+}
+
+function ScopeFields({ groups, components, i, defaultImpacts = ["none", "minor", "major", "critical"] }: { groups: ComponentGroup[]; components: Component[]; i?: Integration; defaultImpacts?: Integration["impacts"] }) {
+  return (
+    <>
       <div>
         <span className="label">Components <span className="font-normal text-slate-400">(nothing picked = all)</span></span>
         <ComponentPicker groups={groups} components={components} selected={i?.componentIds} />
@@ -93,13 +108,40 @@ function IntegrationForm({ integration, groups, components, allowed }: { integra
       )}
       <div>
         <span className="label">Incident impact</span>
-        <ImpactChips selected={i?.impacts ?? ["none", "minor", "major", "critical"]} />
+        <ImpactChips selected={i?.impacts ?? defaultImpacts} />
       </div>
       <div>
         <span className="label">Events</span>
         <EventChips selected={i?.events ?? ["incident.created", "incident.updated", "incident.resolved", "maintenance.scheduled", "maintenance.started", "maintenance.completed"]} />
       </div>
-      <SubmitButton>{i ? "Save" : "Add integration"}</SubmitButton>
+    </>
+  );
+}
+
+const X_STEPS = [
+  "Sign in at developer.x.com with the X account you want to post from and create a Project and App.",
+  "In the app's User authentication settings, set App permissions to Read and write.",
+  "Under Keys and tokens, copy the API Key and Secret, then generate an Access Token and Secret (after setting Read and write).",
+  "Paste all four here. X bills posting to your developer account; status updates are usually only a few posts a month.",
+];
+
+function XForm({ groups, components }: { groups: ComponentGroup[]; components: Component[] }) {
+  return (
+    <ActionForm action={connectX} className="space-y-4" resetOnSuccess>
+      <ol className="hint list-decimal space-y-0.5 pl-4">{X_STEPS.map((t) => <li key={t}>{t}</li>)}</ol>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div><label className="label" htmlFor="x-api-key">API Key</label><input id="x-api-key" name="apiKey" className="input font-mono text-xs" autoComplete="off" required /></div>
+        <div><label className="label" htmlFor="x-api-secret">API Key Secret</label><input id="x-api-secret" name="apiSecret" type="password" className="input font-mono text-xs" autoComplete="off" required /></div>
+        <div><label className="label" htmlFor="x-token">Access Token</label><input id="x-token" name="accessToken" className="input font-mono text-xs" autoComplete="off" required /></div>
+        <div><label className="label" htmlFor="x-token-secret">Access Token Secret</label><input id="x-token-secret" name="accessSecret" type="password" className="input font-mono text-xs" autoComplete="off" required /></div>
+      </div>
+      <div>
+        <label className="label" htmlFor="x-name">Name <span className="font-normal text-slate-400">(optional, defaults to the @handle)</span></label>
+        <input id="x-name" name="name" className="input" placeholder="@acmestatus" />
+      </div>
+      <p className="hint">Only public updates are posted, never internal ones. Each post has the headline, as much of the message as fits, and a link to the update.</p>
+      <ScopeFields groups={groups} components={components} defaultImpacts={["minor", "major", "critical"]} />
+      <SubmitButton pendingText="Checking with X…">Connect X account</SubmitButton>
     </ActionForm>
   );
 }
@@ -158,19 +200,21 @@ export default async function Page() {
   if (s.role === "member") {
     return (
       <>
-        <PageHeader title="Integrations" description="Send incident and maintenance updates to Slack, Microsoft Teams or your own webhook." />
+        <PageHeader title="Integrations" description="Send incident and maintenance updates to Slack, Microsoft Teams, X or your own webhook." />
         <div className="card p-6 text-sm text-slate-600">Only owners and admins can see and change integrations.</div>
       </>
     );
   }
-  const [integrations, { groups, components }, plan] = await Promise.all([listIntegrations(s.orgId), loadComponents(s), getEntitlements(s.orgId)]);
+  const [all, { groups, components }, plan] = await Promise.all([listIntegrations(s.orgId), loadComponents(s), getEntitlements(s.orgId)]);
+  // X keys never leave the server, not even into the page.
+  const integrations = all.map(({ xCredentials: _drop, ...i }) => i as Integration);
   const allowed = Object.fromEntries(INTEGRATION_TYPES.map((t) => [t, hasFeature(plan, FEATURE[t])])) as Record<IntegrationType, boolean>;
 
   return (
     <>
       <PageHeader
         title="Integrations"
-        description="Post incident and maintenance updates to Slack, Microsoft Teams or any webhook, at the same moment subscribers are emailed."
+        description="Post incident and maintenance updates to Slack, Microsoft Teams, X or any webhook, at the same moment subscribers are emailed."
       />
       {!allowed.slack && <div className="mb-4"><PlanNote>Slack and Microsoft Teams are part of the {cheapestPlanWith("slack").name} plan. Webhooks work on every plan.</PlanNote></div>}
       <div className="grid gap-6 lg:grid-cols-[1fr_440px]">
@@ -193,7 +237,7 @@ export default async function Page() {
                       {!i.enabled && <span className="ml-2 text-xs font-normal text-slate-500">{paused ? "paused after repeated failures" : "off"}</span>}
                       {locked && <span className="ml-2 text-xs font-normal text-amber-700">needs the {cheapestPlanWith(FEATURE[i.type]).name} plan</span>}
                     </h2>
-                    <p className="mt-1 font-mono text-xs text-slate-500">{hostOf(i.url)}</p>
+                    <p className="mt-1 font-mono text-xs text-slate-500">{i.type === "x" ? `@${i.xHandle ?? "?"}` : hostOf(i.url)}</p>
                     <p className="mt-1 text-sm text-slate-600">
                       {i.audience === "internal" ? "All updates" : "Public updates"} · {scopeText(i, components, groups)}
                     </p>
@@ -202,7 +246,7 @@ export default async function Page() {
                   </div>
                   <ActionForm action={testIntegration} className="text-xs">
                     <input type="hidden" name="id" value={i.id} />
-                    <SubmitButton className="btn-secondary !py-1 !text-xs" pendingText="Sending…">Send test</SubmitButton>
+                    <SubmitButton className="btn-secondary !py-1 !text-xs" pendingText={i.type === "x" ? "Checking…" : "Sending…"}>{i.type === "x" ? "Check keys" : "Send test"}</SubmitButton>
                   </ActionForm>
                   <form action={toggleIntegration}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="enabled" value={String(!i.enabled)} /><button className="btn-secondary !py-1 !text-xs" disabled={locked && !i.enabled}>{i.enabled ? "Turn off" : "Turn on"}</button></form>
                   <form action={removeIntegration}><input type="hidden" name="id" value={i.id} /><ConfirmButton className="btn-danger !py-1 !text-xs" message={`Delete ${i.name}?`}>Delete</ConfirmButton></form>
@@ -240,10 +284,17 @@ export default async function Page() {
             </div>
           </details>
         </div>
+        <div className="space-y-6">
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-semibold">New integration</h2>
           <IntegrationForm groups={groups} components={components} allowed={allowed} />
         </section>
+        <section className="card h-fit p-5">
+          <h2 className="mb-1 font-semibold">Post to X (Twitter)</h2>
+          <p className="mb-4 text-xs text-slate-500">Uses your own X developer app, so the posts come from your account.</p>
+          {allowed.x ? <XForm groups={groups} components={components} /> : <PlanNote>Posting to X is part of the {cheapestPlanWith("xBroadcast").name} plan.</PlanNote>}
+        </section>
+        </div>
       </div>
     </>
   );
