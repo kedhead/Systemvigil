@@ -494,3 +494,28 @@ export function parseEmailList(raw: string): { emails: string[]; invalid: string
   }
   return { emails, invalid };
 }
+
+/** A vendor's public status page mirrored into one of your components. Top-level `externalSources`. */
+export interface ExternalSource {
+  id: string;
+  orgId: string;
+  pageId: string;
+  componentId: string;
+  provider: "statuspage";
+  /** https://www.githubstatus.com */
+  url: string;
+  vendorName: string;
+  /** One vendor component (or group). null = the vendor's whole page. */
+  vendorComponentId: string | null;
+  vendorComponentName: string | null;
+  autoIncident: boolean;
+  enabled: boolean;
+  lastVendorStatus: ComponentStatus | null;
+  lastCheckedAt: number | null;
+  lastChangedAt: number | null;
+  lastError: string | null;
+  consecutiveErrors: number;
+  openIncidentId: string | null;
+  nextRunAt: number;
+  createdAt: number;
+}

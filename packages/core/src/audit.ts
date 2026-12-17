@@ -20,6 +20,7 @@ export const AUDIT_AREAS: Record<string, string> = {
   group: "Components",
   location: "Locations",
   monitor: "Uptime checks",
+  external: "Third-party services",
   subscriber: "Subscribers",
   team: "Teams",
   integration: "Integrations",
@@ -52,6 +53,8 @@ const VERBS: Record<string, string> = {
   "metric.hidden": "Hid metric",
   "apikey.created": "Created API key",
   "apikey.revoked": "Revoked API key",
+  "external.created": "Started following",
+  "external.deleted": "Stopped following",
   "integration.paused": "Paused after repeated failures:",
   "integration.secret_rotated": "Rotated the signing secret for",
 };
