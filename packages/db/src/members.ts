@@ -15,6 +15,7 @@ import {
 import { FieldValue } from "firebase-admin/firestore";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail } from "./email";
+import { recordAudit } from "./audit";
 import { getEntitlements } from "./plans";
 import { refs, withId } from "./refs";
 
@@ -90,6 +91,7 @@ export async function revokeInvite(orgId: string, id: string) {
   const snap = await ref.get();
   if (!snap.exists || (snap.data() as Invite).orgId !== orgId) throw new Error("Invitation not found");
   await ref.delete();
+  return snap.data() as Invite;
 }
 
 export type InviteView =
@@ -150,6 +152,10 @@ export async function acceptInvite(id: string, token: string, user: { uid: strin
     tx.set(userRef, { email: user.email, orgId, ...(u.exists ? {} : { createdAt: now }) }, { merge: true });
     tx.update(inviteRef, { acceptedAt: now, acceptedByUid: user.uid });
   });
+  await recordAudit(orgId, {
+    actorUid: user.uid, actorEmail: user.email, via: "dashboard", action: "member.joined",
+    target: { type: "member", id: user.uid, name: user.email }, details: { role: (pre.data() as Invite).role },
+  });
   return { orgId };
 }
 
@@ -162,17 +168,18 @@ export async function changeMemberRole(orgId: string, actor: { uid: string; role
   const snap = await ref.get();
   if (!snap.exists) throw new Error("That person isn't a member any more.");
   const target = (snap.data() as Member).role;
-  if (target === next) return;
+  if (target === next) return null;
   const why = canChangeRole(actor.role, target, next, await ownerCount(orgId));
   if (why) throw new Error(why);
   await ref.update({ role: next });
+  return { email: (snap.data() as Member).email, from: target };
 }
 
 /** Remove someone (or leave). Their account stays; it just loses access to this org. */
 export async function removeMember(orgId: string, actor: { uid: string; role: Role }, uid: string) {
   const ref = refs.members(orgId).doc(uid);
   const snap = await ref.get();
-  if (!snap.exists) return;
+  if (!snap.exists) return null;
   const target = snap.data() as Member;
   const why = canRemove(actor.role, target.role, actor.uid === uid, await ownerCount(orgId));
   if (why) throw new Error(why);
@@ -188,4 +195,5 @@ export async function removeMember(orgId: string, actor: { uid: string; role: Ro
   for (const r of rules.docs) batch.delete(r.ref);
   if (user.data()?.orgId === orgId) batch.update(user.ref, { orgId: FieldValue.delete() });
   await batch.commit();
+  return target;
 }

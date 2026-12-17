@@ -1,6 +1,7 @@
 import type { ActionResult } from "@/components/action-form";
 import { isRichDocEmpty, parseRichDoc, richToText } from "@systemvigil/core";
 import { z } from "zod";
+import { recordAudit } from "@systemvigil/db";
 
 /** Run a server action body and turn thrown errors into form messages. */
 export async function attempt(fn: () => Promise<string | void>): Promise<ActionResult> {
@@ -38,4 +39,14 @@ export function richFrom(fd: FormData, field: string, opts: { required?: string 
   if (empty && opts.required) throw new Error(opts.required);
   const text = body && !empty ? richToText(body) || "See the attached image." : "";
   return { body: empty ? null : body, text, attachmentIds: list(fd, "attachmentIds") };
+}
+
+/** Record a dashboard change in the org's audit trail. */
+export async function audit(
+  s: { orgId: string; uid: string; email: string },
+  action: string,
+  target?: { type: string; id?: string; name?: string } | null,
+  details?: Record<string, string | number | boolean | null> | null,
+) {
+  await recordAudit(s.orgId, { actorUid: s.uid, actorEmail: s.email, via: "dashboard", action, target, details });
 }

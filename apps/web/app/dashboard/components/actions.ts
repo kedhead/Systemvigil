@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { componentInputSchema, COMPONENT_STATUSES, type ComponentStatus } from "@systemvigil/core";
 import { firestore, rebuildSummary, refs } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, str } from "@/lib/actions-util";
+import { attempt, audit, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 async function done(orgId: string, pageId: string) {
@@ -22,7 +22,8 @@ export async function addComponent(_: ActionResult, fd: FormData): Promise<Actio
     });
     const col = refs.components(s.orgId, s.pageId);
     const count = (await col.count().get()).data().count;
-    await col.add({ ...input, order: count, recentUptime: {}, createdAt: Date.now() });
+    const ref = await col.add({ ...input, order: count, recentUptime: {}, createdAt: Date.now() });
+    await audit(s, "component.created", { type: "component", id: ref.id, name: input.name });
     await done(s.orgId, s.pageId);
     return `Added ${input.name}`;
   });
@@ -35,7 +36,8 @@ export async function addGroup(_: ActionResult, fd: FormData): Promise<ActionRes
     if (!name) throw new Error("Enter a group name");
     const col = refs.groups(s.orgId, s.pageId);
     const count = (await col.count().get()).data().count;
-    await col.add({ name, order: count });
+    const ref = await col.add({ name, order: count });
+    await audit(s, "group.created", { type: "group", id: ref.id, name });
     await done(s.orgId, s.pageId);
     return `Added group ${name}`;
   });
@@ -45,7 +47,10 @@ export async function setComponentStatus(fd: FormData) {
   const s = await requireEditor();
   const status = str(fd, "status") as ComponentStatus;
   if (!COMPONENT_STATUSES.includes(status)) throw new Error("Bad status");
-  await refs.components(s.orgId, s.pageId).doc(str(fd, "id")).update({ status });
+  const ref = refs.components(s.orgId, s.pageId).doc(str(fd, "id"));
+  const before = (await ref.get()).data();
+  await ref.update({ status });
+  await audit(s, "component.status_changed", { type: "component", id: ref.id, name: before?.name }, { from: before?.status ?? null, to: status });
   await done(s.orgId, s.pageId);
 }
 
@@ -59,6 +64,7 @@ export async function updateComponent(_: ActionResult, fd: FormData): Promise<Ac
       description: str(fd, "description"),
       groupId: str(fd, "groupId") || null,
     });
+    await audit(s, "component.edited", { type: "component", id: str(fd, "id"), name });
     await done(s.orgId, s.pageId);
     return "Saved";
   });
@@ -70,8 +76,11 @@ export async function deleteComponent(fd: FormData) {
   const monitors = await refs.monitors(s.orgId).where("componentId", "==", id).get();
   const batch = firestore().batch();
   monitors.docs.forEach((m) => batch.delete(m.ref));
-  batch.delete(refs.components(s.orgId, s.pageId).doc(id));
+  const compRef = refs.components(s.orgId, s.pageId).doc(id);
+  const name = (await compRef.get()).data()?.name;
+  batch.delete(compRef);
   await batch.commit();
+  await audit(s, "component.deleted", { type: "component", id, name }, monitors.size ? { uptimeChecksDeleted: monitors.size } : null);
   await done(s.orgId, s.pageId);
 }
 
@@ -81,8 +90,11 @@ export async function deleteGroup(fd: FormData) {
   const comps = await refs.components(s.orgId, s.pageId).where("groupId", "==", id).get();
   const batch = firestore().batch();
   comps.docs.forEach((c) => batch.update(c.ref, { groupId: null }));
-  batch.delete(refs.groups(s.orgId, s.pageId).doc(id));
+  const groupRef = refs.groups(s.orgId, s.pageId).doc(id);
+  const name = (await groupRef.get()).data()?.name;
+  batch.delete(groupRef);
   await batch.commit();
+  await audit(s, "group.deleted", { type: "group", id, name });
   await done(s.orgId, s.pageId);
 }
 

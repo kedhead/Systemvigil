@@ -13,3 +13,4 @@ export * from "./push";
 export * from "./devices";
 export * from "./plans";
 export * from "./members";
+export * from "./audit";

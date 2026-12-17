@@ -5,7 +5,7 @@ import { parseEmailList, teamInputSchema } from "@systemvigil/core";
 import { createTeam, deleteTeam, refs, setTeamMuted, updateTeam, withId } from "@systemvigil/db";
 import type { Component } from "@systemvigil/core";
 import { requireEditor, requireSession } from "@/lib/session";
-import { attempt, bool, list, num, str } from "@/lib/actions-util";
+import { attempt, audit, bool, list, num, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 function parse(fd: FormData) {
@@ -32,7 +32,8 @@ export async function saveTeam(_: ActionResult, fd: FormData): Promise<ActionRes
     const input = parse(fd);
     const id = str(fd, "id");
     if (id) await updateTeam(s.orgId, id, input);
-    else await createTeam(s.orgId, input);
+    const newId = id ? id : await createTeam(s.orgId, input);
+    await audit(s, id ? "team.edited" : "team.created", { type: "team", id: newId, name: input.name }, { people: input.memberUids.length, emails: input.emails.length });
     revalidatePath("/dashboard", "layout");
     return id ? "Team saved" : `Added ${input.name}`;
   });
@@ -41,12 +42,15 @@ export async function saveTeam(_: ActionResult, fd: FormData): Promise<ActionRes
 export async function toggleTeam(fd: FormData) {
   const s = await requireEditor();
   await updateTeam(s.orgId, str(fd, "id"), { enabled: str(fd, "enabled") === "true" });
+  await audit(s, str(fd, "enabled") === "true" ? "team.turned_on" : "team.turned_off", { type: "team", id: str(fd, "id") });
   revalidatePath("/dashboard", "layout");
 }
 
 export async function removeTeam(fd: FormData) {
   const s = await requireEditor();
+  const name = (await refs.teams(s.orgId).doc(str(fd, "id")).get()).data()?.name;
   await deleteTeam(s.orgId, str(fd, "id"));
+  await audit(s, "team.deleted", { type: "team", id: str(fd, "id"), name });
   revalidatePath("/dashboard", "layout");
 }
 
@@ -76,6 +80,7 @@ export async function createListForComponent(fd: FormData) {
     criticalBypassesQuietHours: true,
     push: true,
   });
+  await audit(s, "team.created", { type: "team", id, name: `${c.name} list` });
   revalidatePath("/dashboard", "layout");
   redirect(`/dashboard/teams?open=${id}#team-${id}`);
 }
