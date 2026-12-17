@@ -80,6 +80,10 @@ One-time console steps:
     ```
     The worker runs as the default compute service account, which can already send. For iPhones, upload an APNs auth key (Apple Developer → Keys → new key with Apple Push Notifications service) under Firebase console → Project settings → Cloud Messaging → Apple app configuration once the iOS app is registered. Set `PUSH_MODE=console` to log pushes instead of sending them.
 
+## Plans
+
+Plans live in `packages/core/src/plans.ts` (Free $0 / Starter $29 / Pro $79 / Business $199): limits, check speed, and which features each tier gets. New orgs start on Free with a 14-day Pro trial. Orgs created before plans existed have `plan: "poc"`, which means unlimited. Until Stripe billing lands, change an org's plan in the Firestore console: `orgs/<id>` → `plan` (`free`, `starter`, `pro`, `business`), and clear `trialEndsAt` to end a trial. When a feature ships, add it to `LIVE_FEATURES` so the Plan page drops its "soon" tag.
+
 ## Tests
 
 ```bash

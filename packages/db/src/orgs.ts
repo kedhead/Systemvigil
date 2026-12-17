@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { AlertRule, Component, Org, Page, Subscriber } from "@systemvigil/core";
+import { TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail } from "./email";
+import { enforceLimit } from "./plans";
 import { refs, withId } from "./refs";
 import { rebuildSummary } from "./summary";
 
@@ -50,7 +51,11 @@ export async function createOrgForUser(
     if (user.data()?.orgId) throw new Error("You already have an organization");
 
     tx.set(slugRef, { orgId: orgRef.id, pageId: pageRef.id });
-    tx.set(orgRef, { name: input.orgName, plan: "poc", defaultPageId: pageRef.id, createdAt: now } satisfies Omit<Org, "id">);
+    // New orgs start on Free with a Pro trial. Billing (Stripe) upgrades them.
+    tx.set(orgRef, {
+      name: input.orgName, plan: "free", trialPlan: TRIAL_PLAN, trialEndsAt: now + TRIAL_DAYS * 86_400_000,
+      defaultPageId: pageRef.id, createdAt: now,
+    } satisfies Omit<Org, "id">);
     tx.set(orgRef.collection("members").doc(uid), { uid, email, role: "owner", createdAt: now });
     tx.set(pageRef, {
       orgId: orgRef.id,
@@ -96,6 +101,22 @@ export async function changeSlug(orgId: string, pageId: string, newSlug: string)
 
 // ---------- Subscribers ----------
 
+export class SubscriberLimitError extends Error {
+  constructor() {
+    super("This status page isn't taking new email subscribers right now. Try again later.");
+  }
+}
+
+/** Visitors never see plan talk: the owner sees the limit on their Plan page. */
+async function enforceSubscriberRoom(orgId: string, now: number) {
+  try {
+    await enforceLimit(orgId, "subscribers", 1, now);
+  } catch (e) {
+    if (e instanceof Error && e.name === "PlanLimitError") throw new SubscriberLimitError();
+    throw e;
+  }
+}
+
 const token = () => randomBytes(24).toString("hex");
 
 /** Double opt-in: preferences only take effect once the email link is clicked. */
@@ -103,6 +124,8 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
   const target = email.trim().toLowerCase();
   const col = refs.subscribers(orgId, pageId);
   const existing = await col.where("target", "==", target).limit(1).get();
+  // People already subscribed can always change their choices.
+  if (existing.empty || !existing.docs[0]!.data().confirmed) await enforceSubscriberRoom(orgId, now);
   const t = token();
   let id: string;
   if (existing.empty) {
@@ -139,6 +162,7 @@ export async function confirmSubscription(orgId: string, pageId: string, id: str
   const snap = await ref.get();
   const sub = snap.data() as (Subscriber & { pendingComponentIds?: string[] | null; pendingGroupIds?: string[] | null }) | undefined;
   if (!sub || sub.token !== t) return false;
+  if (!sub.confirmed) await enforceSubscriberRoom(orgId, now);
   await ref.update({
     confirmed: true, confirmedAt: now,
     componentIds: sub.pendingComponentIds ?? sub.componentIds, groupIds: sub.pendingGroupIds ?? sub.groupIds ?? [],
@@ -172,15 +196,23 @@ export async function importSubscribers(
   let added = 0;
   let updated = 0;
   if (!skipConfirmation) {
+    // Owner-facing plan message up front; each confirmation is checked again on click.
+    await enforceLimit(orgId, "subscribers", 1, now);
     for (const email of emails) await requestSubscription(orgId, pageId, email, scope.componentIds, now, scope.groupIds);
     return { added: emails.length, updated: 0, confirmationSent: true };
   }
   // Firestore "in" queries take 30 values at a time.
   const existing = new Map<string, string>();
+  const alreadyConfirmed = new Set<string>();
   for (let i = 0; i < emails.length; i += 30) {
     const snap = await col.where("target", "in", emails.slice(i, i + 30)).get();
-    for (const d of snap.docs) existing.set((d.data() as Subscriber).target, d.id);
+    for (const d of snap.docs) {
+      const sub = d.data() as Subscriber;
+      existing.set(sub.target, d.id);
+      if (sub.confirmed) alreadyConfirmed.add(sub.target);
+    }
   }
+  await enforceLimit(orgId, "subscribers", emails.filter((e) => !alreadyConfirmed.has(e)).length, now);
   for (let i = 0; i < emails.length; i += 400) {
     const batch = firestore().batch();
     for (const email of emails.slice(i, i + 400)) {

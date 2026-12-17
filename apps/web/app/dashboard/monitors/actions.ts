@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { monitorInputSchema, type Monitor } from "@systemvigil/core";
-import { refs } from "@systemvigil/db";
+import { assertCheckInterval, monitorInputSchema, type Monitor } from "@systemvigil/core";
+import { enforceLimit, refs } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
 import { attempt, bool, num, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -23,6 +23,8 @@ export async function addMonitor(_: ActionResult, fd: FormData): Promise<ActionR
       recoveryThreshold: num(fd, "recoveryThreshold") || 2,
       autoIncident: bool(fd, "autoIncident"),
     });
+    const plan = await enforceLimit(s.orgId, "monitors");
+    assertCheckInterval(plan, input.intervalSeconds);
     const comp = await refs.components(s.orgId, s.pageId).doc(input.componentId).get();
     if (!comp.exists) throw new Error("Pick a component");
     const now = Date.now();

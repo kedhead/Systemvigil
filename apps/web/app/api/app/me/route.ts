@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { planAllowsPush, type Member, type Org, type Page } from "@systemvigil/core";
+import { entitlementsFor, planAllowsPush, type Member, type Org, type Page } from "@systemvigil/core";
 import { refs, withId } from "@systemvigil/db";
 import { withApp } from "@/lib/app-auth";
 
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       uid: s.uid,
       email: s.email,
       role: s.role,
-      org: { id: o.id, name: o.name, plan: o.plan, push: planAllowsPush(o.plan) },
+      org: { id: o.id, name: o.name, plan: o.plan, push: planAllowsPush(o), planName: entitlementsFor(o).name },
       page: { id: p.id, name: p.name, slug: p.slug, brandColor: p.branding.brandColor, logoUrl: p.branding.logoUrl ?? null },
       prefs: { teamPush: m.teamPush !== false, mutedTeamIds: m.mutedTeamIds ?? [] },
     };

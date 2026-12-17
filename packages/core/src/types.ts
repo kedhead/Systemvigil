@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Attachment, RichDoc } from "./rich";
+import type { PlanId, StoredPlan } from "./plans";
 
 // ---------- Enums ----------
 
@@ -60,7 +61,11 @@ export type AlertChannel = (typeof ALERT_CHANNELS)[number];
 export interface Org {
   id: string;
   name: string;
-  plan: "poc" | "free" | "starter" | "pro";
+  /** What the org pays for. "poc" = made before plans existed (unlimited). */
+  plan: StoredPlan;
+  /** Free trial of a higher plan; ends at trialEndsAt. */
+  trialPlan?: PlanId | null;
+  trialEndsAt?: number | null;
   defaultPageId: string;
   createdAt: number;
 }

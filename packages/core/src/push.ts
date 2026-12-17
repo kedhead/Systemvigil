@@ -1,3 +1,4 @@
+import { entitlementsFor, hasFeature, type OrgPlanFields } from "./plans";
 import { z } from "zod";
 import type { EventKind, IncidentImpact } from "./types";
 
@@ -91,9 +92,9 @@ export function pushContent(e: {
 }
 
 /**
- * Plan gate for push. Every plan gets push for now; the free-plan limits are
- * set with pricing (step 4) and switch on here without an app release.
+ * Plan gate for push, read from the plans table so a pricing change needs no
+ * app release.
  */
-export function planAllowsPush(_plan: string | undefined): boolean {
-  return true;
+export function planAllowsPush(org: OrgPlanFields | undefined | null, now = Date.now()): boolean {
+  return hasFeature(entitlementsFor(org, now), "push");
 }
