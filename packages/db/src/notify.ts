@@ -213,7 +213,7 @@ async function sendPush(a: {
   log: FirebaseFirestore.WriteBatch;
 }): Promise<number> {
   const { orgId, pageId, event, plan, now, expiresAt, log } = a;
-  if (!plan.push.length || !planAllowsPush(a.org?.plan)) return 0;
+  if (!plan.push.length || !planAllowsPush(a.org)) return 0;
   const devices = await activeDevicesFor(plan.push.map((p) => p.uid));
   const content = pushContent({
     kind: event.kind,

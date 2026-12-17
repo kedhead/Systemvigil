@@ -3,6 +3,9 @@ import { loadComponents, loadMonitors } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
 import { timeAgo } from "@/components/status";
+import { getEntitlements } from "@systemvigil/db";
+import { fmtSeconds, formatLimit } from "@systemvigil/core";
+import { PlanNote } from "@/components/plan-note";
 import { addMonitor, checkNow, deleteMonitor, toggleMonitor } from "./actions";
 
 export const metadata = { title: "Uptime checks" };
@@ -24,7 +27,11 @@ function Hidden({ id, extra }: { id: string; extra?: Record<string, string> }) {
 
 export default async function Page() {
   const s = await requireSession();
-  const [monitors, { components }] = await Promise.all([loadMonitors(s), loadComponents(s)]);
+  const [monitors, { components }, plan] = await Promise.all([loadMonitors(s), loadComponents(s), getEntitlements(s.orgId)]);
+  const max = plan.limits.monitors;
+  const full = monitors.length >= max;
+  const intervals = [30, 60, 300, 900];
+  const defaultInterval = Math.max(60, plan.minCheckIntervalSeconds);
   const compName = new Map(components.map((c) => [c.id, c.name]));
   return (
     <>
@@ -59,8 +66,11 @@ export default async function Page() {
           )}
         </section>
         <section className="card h-fit p-5">
-          <h2 className="mb-3 font-semibold">Add HTTP check</h2>
-          {components.length === 0 ? (
+          <h2 className="mb-1 font-semibold">Add HTTP check</h2>
+          <p className="mb-3 text-xs text-slate-500">{monitors.length} of {formatLimit(max)} used on {plan.name}</p>
+          {full ? (
+            <PlanNote>You&apos;ve used all {formatLimit(max)} uptime checks on your {plan.name} plan.</PlanNote>
+          ) : components.length === 0 ? (
             <p className="text-sm text-slate-500">Add a component first.</p>
           ) : (
             <ActionForm action={addMonitor} className="space-y-3" resetOnSuccess>
@@ -71,8 +81,12 @@ export default async function Page() {
               </select>
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-xs text-slate-600">Every
-                  <select name="intervalSeconds" defaultValue="60" className="input mt-1">
-                    <option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option>
+                  <select name="intervalSeconds" defaultValue={String(defaultInterval)} className="input mt-1">
+                    {intervals.map((sec) => (
+                      <option key={sec} value={sec} disabled={sec < plan.minCheckIntervalSeconds}>
+                        {sec < 60 ? `${sec} seconds` : sec === 60 ? "1 minute" : fmtSeconds(sec)}{sec < plan.minCheckIntervalSeconds ? " (upgrade)" : ""}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <label className="text-xs text-slate-600">Timeout (s)

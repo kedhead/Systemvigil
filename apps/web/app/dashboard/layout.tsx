@@ -4,6 +4,7 @@ import { loadPage } from "@/lib/data";
 import { Logo } from "@/components/status";
 import { NavLink } from "@/components/nav-link";
 import { SignOutButton } from "@/components/sign-out";
+import { getEntitlements } from "@systemvigil/db";
 
 const NAV = [
   ["/dashboard", "Overview"],
@@ -16,11 +17,13 @@ const NAV = [
   ["/dashboard/teams", "Teams"],
   ["/dashboard/alerts", "My alerts"],
   ["/dashboard/settings", "Page settings"],
+  ["/dashboard/plan", "Plan & usage"],
 ] as const;
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const s = await requireSession();
-  const page = await loadPage(s);
+  const [page, plan] = await Promise.all([loadPage(s), getEntitlements(s.orgId)]);
+  const trialDays = plan.trialEndsAt ? Math.max(0, Math.ceil((plan.trialEndsAt - Date.now()) / 86_400_000)) : null;
   return (
     <div className="flex min-h-screen">
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-5 md:flex">
@@ -32,7 +35,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <nav className="mt-4 flex flex-col gap-0.5">
           {NAV.map(([href, label]) => <NavLink key={href} href={href}>{label}</NavLink>)}
         </nav>
-        <div className="mt-auto border-t border-slate-100 px-3 pt-4">
+        <Link href="/dashboard/plan" className="mx-3 mt-auto mb-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800 hover:bg-indigo-100">
+          <span className="font-semibold">{plan.name}</span>
+          {trialDays !== null ? ` trial · ${trialDays} day${trialDays === 1 ? "" : "s"} left` : " plan"}
+        </Link>
+        <div className="border-t border-slate-100 px-3 pt-4">
           <div className="truncate text-xs text-slate-500">{s.email}</div>
           <SignOutButton />
         </div>
