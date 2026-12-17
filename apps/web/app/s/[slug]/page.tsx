@@ -1,5 +1,7 @@
 import { OVERALL_HEADLINE, STATUS_LABELS, type PageSummary } from "@systemvigil/core";
+import { publicMetrics } from "@systemvigil/db";
 import { loadPublic } from "@/lib/public";
+import { MetricsPanel } from "@/components/metrics-panel";
 import { STATUS_COLORS, StatusDot, UptimeBars, timeAgo } from "@/components/status";
 import { IncidentCard, MaintenanceCard } from "@/components/public-cards";
 
@@ -32,7 +34,9 @@ function ComponentRow({ c }: { c: PageSummary["components"][number] }) {
 
 export default async function StatusPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { summary } = await loadPublic(slug);
+  const { summary, orgId, pageId } = await loadPublic(slug);
+  const metrics = await publicMetrics(orgId, pageId).catch(() => []);
+  const now = Date.now();
   const ungrouped = summary.components.filter((c) => !c.groupId || !summary.groups.some((g) => g.id === c.groupId));
   return (
     <div className="space-y-8">
@@ -78,6 +82,8 @@ export default async function StatusPage({ params }: { params: Promise<{ slug: s
           );
         })}
       </section>
+
+      {metrics.length > 0 && <MetricsPanel metrics={metrics} now={now} />}
 
       {summary.upcomingMaintenances.length > 0 && (
         <section className="space-y-3">

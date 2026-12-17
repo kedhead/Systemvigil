@@ -6,7 +6,9 @@ import {
   PlanLimitError,
   apiKeyFromHeaders,
   hasFeature,
+  rangeAverage,
   rateLimit,
+  type Metric,
   type ApiKey,
   type ApiScope,
 } from "@systemvigil/core";
@@ -79,4 +81,17 @@ export async function assertComponents(orgId: string, pageId: string, ids: strin
   const snaps = await Promise.all([...new Set(ids)].map((id) => refs.components(orgId, pageId).doc(id).get()));
   const missing = snaps.filter((s) => !s.exists).map((s) => s.id);
   if (missing.length) throw new ApiError(422, "invalid_request", `Unknown component ids: ${missing.join(", ")}`);
+}
+
+export function metricToApi(m: Metric, now = Date.now()) {
+  return {
+    id: m.id,
+    name: m.name,
+    unit: m.suffix || null,
+    decimals: m.decimals,
+    source: m.source.type === "api" ? "api" : "uptime_check",
+    visible: m.visible,
+    latest: m.lastAt ? { value: m.lastValue, at: new Date(m.lastAt).toISOString() } : null,
+    average: { day: rangeAverage(m.series, "day", now), week: rangeAverage(m.series, "week", now), month: rangeAverage(m.series, "month", now) },
+  };
 }

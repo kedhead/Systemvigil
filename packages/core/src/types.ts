@@ -235,6 +235,8 @@ export interface Monitor {
   lastLatencyMs?: number | null;
   lastError?: string | null;
   openIncidentId?: string | null;
+  /** Metric fed by this check's response time, if any. */
+  metricId?: string | null;
   nextRunAt: number;
   createdAt: number;
 }

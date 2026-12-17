@@ -22,6 +22,8 @@ const ENDPOINTS: Array<[string, string, string]> = [
   ["GET", "/maintenance?status=upcoming|all&limit=25", "Scheduled maintenance"],
   ["POST", "/maintenance", "Schedule maintenance"],
   ["GET", "/maintenance/:id", "One maintenance window"],
+  ["GET", "/metrics", "Metrics with latest value and averages"],
+  ["POST", "/metrics/:id/points", "Send values to an API metric"],
 ];
 
 function KeyRow({ k }: { k: ApiKey }) {

@@ -9,3 +9,4 @@ export * from "./billing";
 export * from "./feeds";
 export * from "./integrations";
 export * from "./api";
+export * from "./metrics";
