@@ -14,6 +14,7 @@ export const refs = {
   incidents: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/incidents`),
   maintenances: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/maintenances`),
   subscribers: (orgId: string, pageId: string) => firestore().collection(`orgs/${orgId}/pages/${pageId}/subscribers`),
+  integrations: (orgId: string) => firestore().collection(`orgs/${orgId}/integrations`),
   auditLog: (orgId: string) => firestore().collection(`orgs/${orgId}/auditLog`),
   monitors: (orgId: string) => firestore().collection(`orgs/${orgId}/monitors`),
   checkResults: (orgId: string, monitorId: string) => firestore().collection(`orgs/${orgId}/monitors/${monitorId}/checkResults`),

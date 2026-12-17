@@ -1,5 +1,8 @@
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  entitlementsFor,
+  overallStatus,
+  hasFeature,
   planRecipients,
   planAllowsPush,
   pushContent,
@@ -25,6 +28,7 @@ import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail, type EmailMessage } from "./email";
 import { activeDevicesFor, dropStaleDevices } from "./devices";
 import { getPushSender } from "./push";
+import { deliverToIntegrations } from "./integrations";
 import { refs, withId } from "./refs";
 
 export interface NotifyEvent {
@@ -49,6 +53,8 @@ export interface NotifyEvent {
   attachments?: Attachment[];
   /** Extra line shown after the message (e.g. the maintenance window). */
   footnote?: string;
+  /** Maintenance window, for Slack/Teams/webhooks. */
+  window?: { start: number; end: number } | null;
 }
 
 const HEADINGS: Record<EventKind, string> = {
@@ -77,7 +83,7 @@ export const DEFAULT_AUDIENCE: Audience = { subscribers: true, teams: "auto" };
  * phones (personal push rules and team members). POC runs inline; MVP moves
  * the fan-out to Cloud Tasks.
  */
-export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushed: number }> {
+export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushed: number; integrations: number }> {
   const audience = event.audience ?? DEFAULT_AUDIENCE;
   const wantSubs = audience.subscribers && !event.internal;
   const [orgSnap, pageSnap, compsSnap, subsSnap, rulesSnap, membersSnap, teamsSnap] = await Promise.all([
@@ -188,7 +194,19 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
   });
   const pushed = await sendPush({ orgId, pageId, event, plan, org: orgSnap.data() as Org | undefined, pageName: page.name, affected, now, expiresAt, log });
   await log.commit();
+  const ent = entitlementsFor(orgSnap.data() as Org | undefined, now);
+  const hooks = await deliverToIntegrations(orgId, pageId, {
+    kind: event.kind, id: event.refId, title: event.title, status: event.badge, impact: event.impact, message: event.message,
+    internal: !!event.internal, url: event.internal ? dashUrl : publicUrl,
+    page: { name: page.name, url: appUrl(`/s/${page.slug}`), brandColor: page.branding.brandColor, overall: overallStatus(comps.map((c) => c.status)) },
+    components: event.componentIds.map((id) => ({ id, name: compNames.get(id) ?? id })),
+    at: now, window: event.window ?? null, componentIds: event.componentIds, toSubscribers: wantSubs,
+  }, groupOf, (type) => hasFeature(ent, type === "webhook" ? "webhookNotifications" : type === "slack" ? "slack" : "msTeams"), now).catch((e) => {
+    console.error("[notify] integrations failed", e);
+    return { delivered: 0, failed: 0 };
+  });
   return {
+    integrations: hooks.delivered,
     subscribers: wantSubs,
     teams: audience.teams,
     notifiedTeams: plan.teamNames,
