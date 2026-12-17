@@ -1,7 +1,8 @@
 import { requireSession } from "@/lib/session";
 import Link from "next/link";
 import { getTemplate, listTemplates } from "@systemvigil/db";
-import { audienceTeams, loadComponents, loadPage, loadTeams } from "@/lib/data";
+import { audienceTeams, loadComponents, loadLocations, loadPage, loadTeams } from "@/lib/data";
+import { LocationPicker } from "@/components/location-picker";
 import { RichEditor } from "@/components/rich-editor";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -15,8 +16,8 @@ export const metadata = { title: "New incident" };
 export default async function Page({ searchParams }: { searchParams: Promise<{ template?: string }> }) {
   const { template: templateId } = await searchParams;
   const s = await requireSession();
-  const [{ groups, components }, teams, page, templates, template] = await Promise.all([
-    loadComponents(s), loadTeams(s), loadPage(s), listTemplates(s.orgId, "incident"), getTemplate(s.orgId, templateId ?? ""),
+  const [{ groups, components }, teams, page, templates, template, locations] = await Promise.all([
+    loadComponents(s), loadTeams(s), loadPage(s), listTemplates(s.orgId, "incident"), getTemplate(s.orgId, templateId ?? ""), loadLocations(s),
   ]);
   return (
     <>
@@ -58,6 +59,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
           <span className="label">Affected components</span>
           <ComponentPicker groups={groups} components={components} />
         </div>
+        <LocationPicker locations={locations} />
         <InternalToggle what="incident" />
         <AudiencePicker teams={audienceTeams(teams, components)} />
         <SubmitButton pendingText="Publishing…">Publish incident</SubmitButton>

@@ -13,8 +13,9 @@ export const metadata = { title: "API keys" };
 
 const ENDPOINTS: Array<[string, string, string]> = [
   ["GET", "/page", "Page name, URL and overall status"],
-  ["GET", "/components", "All components and their status"],
-  ["PATCH", "/components/:id", "Set a component's status"],
+  ["GET", "/components", "All components, with status per location"],
+  ["PATCH", "/components/:id", "Set a component's status (add location_id for one location)"],
+  ["GET", "/locations", "Locations components run in"],
   ["GET", "/incidents?status=open|resolved|all&limit=25", "Incidents, newest first"],
   ["POST", "/incidents", "Open an incident (notifies like the dashboard)"],
   ["GET", "/incidents/:id", "One incident with its updates"],
@@ -104,8 +105,8 @@ export default async function Page() {
             </table>
             <p>
               Fields for <code>POST /incidents</code>: <code>title</code>, <code>message</code>, <code>status</code> (investigating, identified, monitoring, resolved),{" "}
-              <code>impact</code> (none, minor, major, critical), <code>component_ids</code>, <code>component_status</code>, <code>notify</code> (default true), <code>internal</code>.
-              For <code>POST /maintenance</code>: <code>title</code>, <code>description</code>, <code>component_ids</code>, <code>scheduled_start</code>, <code>scheduled_end</code>, <code>auto_start_end</code>, <code>notify</code>, <code>internal</code>.
+              <code>impact</code> (none, minor, major, critical), <code>component_ids</code>, <code>location_ids</code> (empty = everywhere), <code>component_status</code>, <code>notify</code> (default true), <code>internal</code>.
+              For <code>POST /maintenance</code>: <code>title</code>, <code>description</code>, <code>component_ids</code>, <code>location_ids</code>, <code>scheduled_start</code>, <code>scheduled_end</code>, <code>auto_start_end</code>, <code>notify</code>, <code>internal</code>.
             </p>
             <CopyField value={curlRead} label="Read example" multiline />
             <CopyField value={curlWrite} label="Write example" multiline />

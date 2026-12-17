@@ -11,6 +11,8 @@ export interface CreateMaintenanceInput {
   title: string;
   description: string;
   componentIds: string[];
+  /** Only these locations of the components. Empty = all. */
+  locationIds?: string[];
   scheduledStart: number;
   scheduledEnd: number;
   autoStartEnd: boolean;
@@ -40,6 +42,7 @@ export async function createMaintenance(orgId: string, pageId: string, input: Cr
     description: input.description,
     status: "scheduled",
     componentIds: input.componentIds,
+    locationIds: input.locationIds ?? [],
     scheduledStart: input.scheduledStart,
     scheduledEnd: input.scheduledEnd,
     autoStartEnd: input.autoStartEnd,
@@ -56,6 +59,7 @@ export async function createMaintenance(orgId: string, pageId: string, input: Cr
       kind: "maintenance.scheduled",
       impact: "none",
       componentIds: input.componentIds,
+      locationIds: input.locationIds,
       title: input.title,
       message: input.description,
       body: input.body,
@@ -112,6 +116,7 @@ export async function transitionMaintenance(
       kind: action === "start" ? "maintenance.started" : "maintenance.completed",
       impact: "none",
       componentIds: m.componentIds,
+      locationIds: m.locationIds,
       title: m.title,
       message,
       badge: action === "start" ? "In progress" : "Completed",

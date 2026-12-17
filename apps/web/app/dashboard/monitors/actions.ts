@@ -27,6 +27,8 @@ export async function addMonitor(_: ActionResult, fd: FormData): Promise<ActionR
     assertCheckInterval(plan, input.intervalSeconds);
     const comp = await refs.components(s.orgId, s.pageId).doc(input.componentId).get();
     if (!comp.exists) throw new Error("Pick a component");
+    const locationId = str(fd, "locationId") || null;
+    if (locationId && !((comp.data()?.locationIds ?? []) as string[]).includes(locationId)) throw new Error("That component doesn't run in the location you picked");
     const now = Date.now();
     const doc: Omit<Monitor, "id"> = {
       ...input,
@@ -42,6 +44,7 @@ export async function addMonitor(_: ActionResult, fd: FormData): Promise<ActionR
       lastLatencyMs: null,
       lastError: null,
       openIncidentId: null,
+      locationId,
       nextRunAt: now,
       createdAt: now,
     };

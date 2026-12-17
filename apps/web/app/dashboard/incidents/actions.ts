@@ -23,7 +23,7 @@ export async function newIncident(_: ActionResult, fd: FormData): Promise<Action
       notify,
       internal: fd.get("internal") === "on",
     });
-    id = await createIncident(s.orgId, s.pageId, { ...input, audience, body: rich.body, attachmentIds: rich.attachmentIds, createdBy: s.uid });
+    id = await createIncident(s.orgId, s.pageId, { ...input, locationIds: list(fd, "locationIds"), audience, body: rich.body, attachmentIds: rich.attachmentIds, createdBy: s.uid });
     await audit(s, "incident.created", { type: "incident", id, name: input.title }, { status: input.status, impact: input.impact, notified: input.notify, internal: !!input.internal });
   });
   if (res?.error) return res;
