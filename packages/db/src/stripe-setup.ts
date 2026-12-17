@@ -19,6 +19,8 @@ if (!key || !appUrl.startsWith("https://")) {
   process.exit(1);
 }
 const stripe = new Stripe(key);
+/** Stripe Tax product code: "Software as a Service (SaaS) - Business Use". */
+const TAX_CODE = "txcd_10103001";
 const mode = key.startsWith("sk_live") ? "LIVE" : "test";
 
 async function main() {
@@ -28,8 +30,9 @@ async function main() {
   for (const plan of PAID_PLANS) {
     const def = PLANS[plan];
     const found = await stripe.products.search({ query: `metadata['sv_plan']:'${plan}'` });
-    const product =
-      found.data[0] ?? (await stripe.products.create({ name: `System Vigil ${def.name}`, description: def.blurb, metadata: { sv_plan: plan } }));
+    const product = found.data[0]
+      ? await stripe.products.update(found.data[0].id, { tax_code: TAX_CODE })
+      : await stripe.products.create({ name: `System Vigil ${def.name}`, description: def.blurb, tax_code: TAX_CODE, metadata: { sv_plan: plan } });
     const priceIds: string[] = [];
     for (const interval of BILLING_INTERVALS) {
       const lookup = priceLookupKey(plan, interval);
@@ -67,7 +70,14 @@ async function main() {
       invoice_history: { enabled: true },
       payment_method_update: { enabled: true },
       subscription_cancel: { enabled: true, mode: "at_period_end", proration_behavior: "none" },
-      subscription_update: { enabled: true, default_allowed_updates: ["price"], proration_behavior: "create_prorations", products: portalProducts },
+      subscription_update: {
+        enabled: true,
+        default_allowed_updates: ["price"],
+        proration_behavior: "create_prorations",
+        products: portalProducts,
+        // Upgrades apply now; downgrades and monthly-from-yearly wait for the renewal date.
+        schedule_at_period_end: { conditions: [{ type: "decreasing_item_amount" }, { type: "shortening_interval" }] },
+      },
     },
   } satisfies Stripe.BillingPortal.ConfigurationCreateParams;
   const configs = await stripe.billingPortal.configurations.list({ active: true, limit: 100 });
@@ -84,8 +94,12 @@ async function main() {
   if (hook) {
     await stripe.webhookEndpoints.update(hook.id, { enabled_events: events });
     console.log(`Webhook already exists: ${url}. Its signing secret is in the Stripe dashboard (Developers > Webhooks).`);
+    if (hook.api_version && hook.api_version !== Stripe.API_VERSION) {
+      console.log(`  Note: it uses API version ${hook.api_version}; this code is built for ${Stripe.API_VERSION}. Recreate it to match if events look wrong.`);
+    }
   } else {
-    const created = await stripe.webhookEndpoints.create({ url, enabled_events: events, description: "System Vigil plans" });
+    // Pin the event shape to the API version this code was written against.
+    const created = await stripe.webhookEndpoints.create({ url, enabled_events: events, api_version: Stripe.API_VERSION, description: "System Vigil plans" });
     console.log(`Webhook created: ${url}\n\n  STRIPE_WEBHOOK_SECRET=${created.secret}\n\nSave that as the stripe-webhook-secret App Hosting secret (README, Billing).`);
   }
 }

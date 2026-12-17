@@ -32,3 +32,7 @@ env:
   # - variable: STRIPE_WEBHOOK_SECRET
   #   secret: stripe-webhook-secret
   #   availability: [RUNTIME]
+  # Turn on once Stripe Tax has a registration (README, Billing step 6):
+  # - variable: STRIPE_AUTOMATIC_TAX
+  #   value: "1"
+  #   availability: [RUNTIME]

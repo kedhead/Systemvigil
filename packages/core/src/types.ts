@@ -69,6 +69,8 @@ export interface Org {
   /** Stripe billing, set by the webhook. */
   stripeCustomerId?: string | null;
   stripeSubscriptionId?: string | null;
+  /** Last subscription that reached a final state, so a late event can't revive it. */
+  endedSubscriptionId?: string | null;
   subscriptionStatus?: string | null;
   billingInterval?: "month" | "year" | null;
   cancelAtPeriodEnd?: boolean;
