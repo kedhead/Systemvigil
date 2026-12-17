@@ -16,8 +16,9 @@ service cloud.firestore {
     }
 
     match /orgs/{orgId}/{document=**} {
-      // The audit trail is only shown to owners and admins, through the server.
-      allow read: if isMember(orgId) && document[0] != "auditLog";
+      // The audit trail and integrations (webhook URLs and signing secrets) are
+      // only shown to owners and admins, through the server.
+      allow read: if isMember(orgId) && !(document[0] in ["auditLog", "integrations"]);
       allow write: if false;
     }
 
