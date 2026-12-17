@@ -15,6 +15,7 @@ import {
   recordAudit,
   firestore,
   rebuildSummary,
+  recordMetricPoints,
   recomputeComponentStatuses,
   refs,
   transitionMaintenance,
@@ -62,6 +63,10 @@ export async function runDueMonitors(now = Date.now()) {
       error: outcome.error ?? null,
       expiresAt: Timestamp.fromMillis(now + 7 * 86_400_000),
     });
+    // Response time metric: successful checks only, so timeouts don't swamp the chart.
+    if (m.metricId && outcome.ok) {
+      await recordMetricPoints(m.orgId, m.metricId, [{ t: now, v: outcome.latencyMs }], now).catch((e) => console.error("[worker] metric", e));
+    }
     const patch: Partial<Monitor> = {
       ...next,
       lastCheckedAt: now,

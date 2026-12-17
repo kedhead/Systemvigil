@@ -19,3 +19,4 @@ export * from "./feeds";
 export * from "./net";
 export * from "./integrations";
 export * from "./apikeys";
+export * from "./metrics";

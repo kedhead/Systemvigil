@@ -18,7 +18,7 @@ async function countConfirmedSubscribers(orgId: string): Promise<number> {
 /** Current usage against each plan limit. Metrics arrive in a later release. */
 export async function getUsage(orgId: string): Promise<Record<LimitKey, number>> {
   const org = refs.org(orgId);
-  const [pages, subscribers, members, monitors] = await Promise.all([
+  const [pages, subscribers, members, monitors, metrics] = await Promise.all([
     org.collection("pages").count().get().then((s) => s.data().count),
     countConfirmedSubscribers(orgId),
     // Seats: members plus invitations that can still be accepted.
@@ -27,8 +27,9 @@ export async function getUsage(orgId: string): Promise<Record<LimitKey, number>>
       refs.invites().where("orgId", "==", orgId).get(),
     ]).then(([m, i]) => m.data().count + i.docs.filter((d) => inviteIsOpen(d.data() as Invite, Date.now())).length),
     refs.monitors(orgId).count().get().then((s) => s.data().count),
+    refs.metrics(orgId).count().get().then((s) => s.data().count),
   ]);
-  return { pages, subscribers, members, metrics: 0, monitors };
+  return { pages, subscribers, members, metrics, monitors };
 }
 
 /** Throws a PlanLimitError when the org can't add `adding` more of `key`. */
