@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { componentInputSchema, COMPONENT_STATUSES, type ComponentStatus } from "@systemvigil/core";
-import { firestore, rebuildSummary, refs, setComponentLocations, setManualStatus } from "@systemvigil/db";
+import { deleteExternalSourcesForComponent, firestore, rebuildSummary, refs, setComponentLocations, setManualStatus } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
 import { attempt, audit, list, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -94,7 +94,8 @@ export async function deleteComponent(fd: FormData) {
   const name = (await compRef.get()).data()?.name;
   batch.delete(compRef);
   await batch.commit();
-  await audit(s, "component.deleted", { type: "component", id, name }, monitors.size ? { uptimeChecksDeleted: monitors.size } : null);
+  const mirrors = await deleteExternalSourcesForComponent(s.orgId, id);
+  await audit(s, "component.deleted", { type: "component", id, name }, monitors.size || mirrors ? { uptimeChecksDeleted: monitors.size, thirdPartyMirrorsDeleted: mirrors } : null);
   await done(s.orgId, s.pageId);
 }
 

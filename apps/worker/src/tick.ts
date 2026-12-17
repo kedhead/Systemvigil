@@ -19,6 +19,7 @@ import {
   setComponentStatus,
   recomputeComponentStatuses,
   refs,
+  runExternalSources,
   transitionMaintenance,
   withId,
 } from "@systemvigil/db";
@@ -181,5 +182,9 @@ export async function runRollups(now = Date.now()) {
 export async function tick(now = Date.now()) {
   const monitors = await runDueMonitors(now);
   const maintenance = await runMaintenanceTimers(now);
-  return { monitors, maintenance };
+  const external = await runExternalSources(now).catch((e) => {
+    console.error("[worker] external sources", e);
+    return null;
+  });
+  return { monitors, maintenance, external };
 }
