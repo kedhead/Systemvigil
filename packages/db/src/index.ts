@@ -12,3 +12,4 @@ export * from "./templates";
 export * from "./push";
 export * from "./devices";
 export * from "./plans";
+export * from "./members";

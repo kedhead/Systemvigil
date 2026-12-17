@@ -14,6 +14,7 @@ const NAV = [
   ["/dashboard/templates", "Templates"],
   ["/dashboard/monitors", "Uptime checks"],
   ["/dashboard/subscribers", "Subscribers"],
+  ["/dashboard/members", "Members"],
   ["/dashboard/teams", "Teams"],
   ["/dashboard/alerts", "My alerts"],
   ["/dashboard/settings", "Page settings"],
