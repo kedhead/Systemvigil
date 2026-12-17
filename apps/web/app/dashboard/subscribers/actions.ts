@@ -3,12 +3,15 @@ import { revalidatePath } from "next/cache";
 import { parseEmailList } from "@systemvigil/core";
 import { importSubscribers, refs } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, bool, list, str } from "@/lib/actions-util";
+import { attempt, audit, bool, list, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 export async function removeSubscriber(fd: FormData) {
   const s = await requireEditor();
-  await refs.subscribers(s.orgId, s.pageId).doc(str(fd, "id")).delete();
+  const ref = refs.subscribers(s.orgId, s.pageId).doc(str(fd, "id"));
+  const target = (await ref.get()).data()?.target;
+  await ref.delete();
+  await audit(s, "subscriber.removed", { type: "subscriber", id: ref.id, name: target });
   revalidatePath("/dashboard/subscribers");
 }
 
@@ -30,6 +33,7 @@ export async function importList(_: ActionResult, fd: FormData): Promise<ActionR
     const cap = skip ? MAX_IMPORT : MAX_WITH_CONFIRMATION;
     if (emails.length > cap) throw new Error(`Import up to ${cap} addresses at a time${skip ? "" : " when sending confirmation emails"}`);
     const res = await importSubscribers(s.orgId, s.pageId, emails, { componentIds: list(fd, "componentIds"), groupIds: list(fd, "groupIds") }, skip);
+    await audit(s, "subscriber.imported", null, { added: res.added, updated: res.updated, confirmationEmails: res.confirmationSent, invalid: invalid.length });
     revalidatePath("/dashboard", "layout");
     const skipped = invalid.length ? ` Skipped ${invalid.length} invalid: ${invalid.slice(0, 3).join(", ")}${invalid.length > 3 ? "…" : ""}` : "";
     return res.confirmationSent

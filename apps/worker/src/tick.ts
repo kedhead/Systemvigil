@@ -12,6 +12,7 @@ import {
 import {
   addIncidentUpdate,
   createIncident,
+  recordAudit,
   firestore,
   rebuildSummary,
   recomputeComponentStatuses,
@@ -68,6 +69,7 @@ export async function runDueMonitors(now = Date.now()) {
       lastError: outcome.error ?? null,
     };
 
+    const sys = { actorUid: null, actorEmail: null, via: "system" as const, at: now };
     if (changed === "down") {
       const comp = await refs.components(m.orgId, m.pageId).doc(m.componentId).get();
       const name = (comp.data() as Component | undefined)?.name ?? m.name;
@@ -82,8 +84,10 @@ export async function runDueMonitors(now = Date.now()) {
           notify: true,
           autoCreatedByMonitorId: m.id,
         }, now);
+        await recordAudit(m.orgId, { ...sys, action: "incident.created", target: { type: "incident", id: patch.openIncidentId, name: `${name} is unavailable` }, details: { by: `uptime check ${m.name}`, error: outcome.error ?? null } });
       } else {
         await refs.components(m.orgId, m.pageId).doc(m.componentId).update({ status: "major_outage" });
+        await recordAudit(m.orgId, { ...sys, action: "component.status_changed", target: { type: "component", id: m.componentId, name }, details: { to: "major_outage", by: `uptime check ${m.name}` } });
         await rebuildSummary(m.orgId, m.pageId, now);
       }
     } else if (changed === "up") {
@@ -95,6 +99,7 @@ export async function runDueMonitors(now = Date.now()) {
             message: "Automated checks are passing again. This incident has been resolved.",
             notify: true,
           }, now);
+          await recordAudit(m.orgId, { ...sys, action: "incident.resolved", target: { type: "incident", id: m.openIncidentId }, details: { by: `uptime check ${m.name}` } });
         }
         patch.openIncidentId = null;
       } else {
@@ -119,9 +124,15 @@ export async function runMaintenanceTimers(now = Date.now()) {
     const orgId = pageRef.parent.parent!.id;
     const pageId = pageRef.id;
     if (m.status === "scheduled" && now >= m.scheduledStart && now < m.scheduledEnd) {
-      if (await transitionMaintenance(orgId, pageId, m.id, "start", { notify: true }, now)) started++;
+      if (await transitionMaintenance(orgId, pageId, m.id, "start", { notify: true }, now)) {
+        started++;
+        await recordAudit(orgId, { actorUid: null, actorEmail: null, via: "system", at: now, action: "maintenance.started", target: { type: "maintenance", id: m.id, name: m.title }, details: { by: "schedule" } });
+      }
     } else if (now >= m.scheduledEnd) {
-      if (await transitionMaintenance(orgId, pageId, m.id, "complete", { notify: true }, now)) completed++;
+      if (await transitionMaintenance(orgId, pageId, m.id, "complete", { notify: true }, now)) {
+        completed++;
+        await recordAudit(orgId, { actorUid: null, actorEmail: null, via: "system", at: now, action: "maintenance.completed", target: { type: "maintenance", id: m.id, name: m.title }, details: { by: "schedule" } });
+      }
     }
   });
   return { started, completed };

@@ -18,6 +18,7 @@ const NAV = [
   ["/dashboard/teams", "Teams"],
   ["/dashboard/alerts", "My alerts"],
   ["/dashboard/settings", "Page settings"],
+  ["/dashboard/audit", "Audit trail"],
   ["/dashboard/plan", "Plan & usage"],
 ] as const;
 

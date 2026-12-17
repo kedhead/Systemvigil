@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { maintenanceInputSchema } from "@systemvigil/core";
 import { createMaintenance, transitionMaintenance } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, audienceFrom, bool, list, num, richFrom, str } from "@/lib/actions-util";
+import { attempt, audienceFrom, audit, bool, list, num, richFrom, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 export async function newMaintenance(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -24,6 +24,9 @@ export async function newMaintenance(_: ActionResult, fd: FormData): Promise<Act
       internal: bool(fd, "internal"),
     });
     id = await createMaintenance(s.orgId, s.pageId, { ...input, audience, body: rich.body, attachmentIds: rich.attachmentIds, createdBy: s.uid });
+    await audit(s, "maintenance.scheduled", { type: "maintenance", id, name: input.title }, {
+      start: new Date(input.scheduledStart).toISOString(), end: new Date(input.scheduledEnd).toISOString(), notified: input.notify,
+    });
   });
   if (res?.error) return res;
   revalidatePath("/dashboard", "layout");
@@ -35,5 +38,6 @@ export async function transition(fd: FormData) {
   const action = str(fd, "action") as "start" | "complete" | "cancel";
   if (!["start", "complete", "cancel"].includes(action)) throw new Error("Bad action");
   await transitionMaintenance(s.orgId, s.pageId, str(fd, "id"), action, { notify: true, createdBy: s.uid });
+  await audit(s, `maintenance.${action === "start" ? "started" : action === "complete" ? "completed" : "cancelled"}`, { type: "maintenance", id: str(fd, "id") });
   revalidatePath("/dashboard", "layout");
 }

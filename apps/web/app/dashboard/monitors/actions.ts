@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { assertCheckInterval, monitorInputSchema, type Monitor } from "@systemvigil/core";
 import { enforceLimit, refs } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, bool, num, str } from "@/lib/actions-util";
+import { attempt, audit, bool, num, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 export async function addMonitor(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -45,7 +45,8 @@ export async function addMonitor(_: ActionResult, fd: FormData): Promise<ActionR
       nextRunAt: now,
       createdAt: now,
     };
-    await refs.monitors(s.orgId).add(doc);
+    const ref = await refs.monitors(s.orgId).add(doc);
+    await audit(s, "monitor.created", { type: "monitor", id: ref.id, name: input.name }, { url: input.url, interval: `${input.intervalSeconds}s`, autoIncident: input.autoIncident });
     revalidatePath("/dashboard", "layout");
     return `Added check for ${input.url}. First result within a minute.`;
   });
@@ -56,6 +57,7 @@ export async function toggleMonitor(fd: FormData) {
   const ref = refs.monitors(s.orgId).doc(str(fd, "id"));
   const enabled = str(fd, "enabled") === "true";
   await ref.update({ enabled, nextRunAt: Date.now() });
+  await audit(s, enabled ? "monitor.resumed" : "monitor.paused", { type: "monitor", id: ref.id, name: (await ref.get()).data()?.name });
   revalidatePath("/dashboard/monitors");
 }
 
@@ -67,6 +69,9 @@ export async function checkNow(fd: FormData) {
 
 export async function deleteMonitor(fd: FormData) {
   const s = await requireEditor();
-  await refs.monitors(s.orgId).doc(str(fd, "id")).delete();
+  const ref = refs.monitors(s.orgId).doc(str(fd, "id"));
+  const m = (await ref.get()).data();
+  await ref.delete();
+  await audit(s, "monitor.deleted", { type: "monitor", id: ref.id, name: m?.name }, { url: m?.url ?? null });
   revalidatePath("/dashboard/monitors");
 }

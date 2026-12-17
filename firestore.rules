@@ -10,8 +10,14 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/orgs/$(orgId)/members/$(request.auth.uid));
     }
 
-    match /orgs/{orgId}/{document=**} {
+    match /orgs/{orgId} {
       allow read: if isMember(orgId);
+      allow write: if false;
+    }
+
+    match /orgs/{orgId}/{document=**} {
+      // The audit trail is only shown to owners and admins, through the server.
+      allow read: if isMember(orgId) && document[0] != "auditLog";
       allow write: if false;
     }
 
