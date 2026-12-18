@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { cssProblem, hasFeature } from "@systemvigil/core";
-import { getEntitlements } from "@systemvigil/db";
+import { headers } from "next/headers";
+import Script from "next/script";
+import { getEntitlements, parseHeadTags, sanitizeCustomHtml } from "@systemvigil/db";
 import { loadPublic } from "@/lib/public";
 import { Logo } from "@/components/status";
 
@@ -29,6 +31,14 @@ export default async function StatusLayout({ children, params }: { children: Rea
   const calendar = hasFeature(plan, "ical");
   const theme = page.branding.theme;
   const poweredBy = !(page.branding.hidePoweredBy && hasFeature(plan, "whiteLabel"));
+  const headerHtml = hasFeature(plan, "customHtml") ? sanitizeCustomHtml(page.branding.customHeaderHtml) : "";
+  const footerHtml = hasFeature(plan, "customHtml") ? sanitizeCustomHtml(page.branding.customFooterHtml) : "";
+  const headTags = hasFeature(plan, "customHeaders") ? parseHeadTags(page.branding.customHeadTags).tags : [];
+  // Custom JavaScript runs only on the customer's own domain: a separate origin
+  // from the dashboard and from every other customer's page.
+  const h = await headers();
+  const reqHost = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(",")[0]!.trim().split(":")[0]!.toLowerCase();
+  const js = hasFeature(plan, "customJs") && page.branding.customJs && page.host && reqHost === page.host ? page.branding.customJs : null;
   const css = hasFeature(plan, "customCss") && page.branding.customCss && !cssProblem(page.branding.customCss) ? page.branding.customCss : null;
   return (
     <div id="sv-root" className={`${theme === "dark" ? "dark" : ""}`} style={{ ["--brand" as string]: page.branding.brandColor }}>
@@ -37,8 +47,13 @@ export default async function StatusLayout({ children, params }: { children: Rea
       )}
       {/* Checked by cssProblem(): no "<", imports, scripts or non-https urls. */}
       {css && <style data-sv-custom-css dangerouslySetInnerHTML={{ __html: css }} />}
+      {/* React hoists these into <head>. Only meta/link tags that parseHeadTags() kept. */}
+      {headTags.map((t, i) => (t.tag === "meta" ? <meta key={i} {...t.attrs} /> : <link key={i} {...t.attrs} />))}
+      {js && <Script id="sv-custom-js" strategy="afterInteractive">{js}</Script>}
       <div className="sv-page min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <div className="h-1.5" style={{ background: "var(--brand)" }} />
+        {/* Sanitized by sanitizeCustomHtml(): markup only. */}
+        {headerHtml && <div className="sv-custom-header" dangerouslySetInnerHTML={{ __html: headerHtml }} />}
         <header className="sv-header mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 pb-4 pt-10">
           <Link href={`/s/${page.slug}`} className="flex items-center gap-3">
             {page.branding.logoUrl ? (
@@ -69,6 +84,7 @@ export default async function StatusLayout({ children, params }: { children: Rea
           </div>
           {poweredBy && <a href={process.env.APP_URL ?? "/"} className="opacity-80 hover:opacity-100">Powered by <Logo className="text-xs" /></a>}
         </footer>
+        {footerHtml && <div className="sv-custom-footer" dangerouslySetInnerHTML={{ __html: footerHtml }} />}
       </div>
     </div>
   );
