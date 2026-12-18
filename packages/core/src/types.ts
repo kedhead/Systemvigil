@@ -112,6 +112,8 @@ export interface Page {
   emailDomain?: import("./domains").PageEmailDomain | null;
   homepageUrl?: string;
   branding: Branding;
+  /** Private page settings (see access.ts). Missing = public. */
+  access?: import("./access").PageAccess | null;
   createdAt: number;
 }
 
@@ -360,6 +362,8 @@ export interface PageSummary {
   page: Pick<Page, "id" | "name" | "slug" | "homepageUrl" | "branding"> & {
     /** Active custom domain, used for absolute links. */
     host?: string | null;
+    /** Private page: only allowed viewers see it; no feeds, badge or public API. */
+    private?: boolean;
   };
   overall: ComponentStatus;
   groups: ComponentGroup[];

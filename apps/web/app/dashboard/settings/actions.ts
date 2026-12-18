@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { assertFeature, cssProblem, hasFeature, normalizeHostname, normalizeLocalPart, pageSettingsSchema } from "@systemvigil/core";
-import { changeSlug, checkCustomDomain, checkEmailDomain, removeEmailDomain, setEmailDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain } from "@systemvigil/db";
+import { assertFeature, cssProblem, hasFeature, normalizeHostname, normalizeLocalPart, pageSettingsSchema, parseAccessList, type Page } from "@systemvigil/core";
+import { changeSlug, checkCustomDomain, checkEmailDomain, removeEmailDomain, setEmailDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain, setPageAccess } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
 import { attempt, audit, bool, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -135,4 +135,22 @@ export async function disconnectEmailDomain() {
   const d = await removeEmailDomain(s.orgId, s.pageId);
   if (d) await audit(s, "page.email_domain_removed", { type: "page", id: s.pageId, name: d });
   revalidatePath("/dashboard/settings");
+}
+
+/** Private page: who can see it (Business). Turning it off is always allowed. */
+export async function savePrivacy(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const on = bool(fd, "private");
+    const list = parseAccessList(str(fd, "allow"));
+    if (on) assertFeature(await getEntitlements(s.orgId), "privateMode", "A private status page");
+    const before = ((await refs.page(s.orgId, s.pageId).get()).data() as Page | undefined)?.access;
+    await setPageAccess(s.orgId, s.pageId, { private: on, ...list });
+    if (!!before?.private !== on) await audit(s, on ? "page.made_private" : "page.made_public", { type: "page", id: s.pageId });
+    const added = [...list.emails, ...list.domains].filter((x) => !before?.emails.includes(x) && !before?.domains.includes(x));
+    const removed = [...(before?.emails ?? []), ...(before?.domains ?? [])].filter((x) => !list.emails.includes(x) && !list.domains.includes(x));
+    if (added.length || removed.length) await audit(s, "page.viewers_changed", { type: "page", id: s.pageId }, { added: added.slice(0, 50).join(", ") || null, removed: removed.slice(0, 50).join(", ") || null });
+    revalidatePath("/dashboard", "layout");
+    return on ? "Saved. Only the people you allowed can see the page now (it can take up to 30 seconds everywhere)." : "Saved. The page is public.";
+  });
 }

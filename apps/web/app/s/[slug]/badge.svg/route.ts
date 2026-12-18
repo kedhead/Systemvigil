@@ -8,7 +8,7 @@ import { getSummaryBySlug } from "@systemvigil/db";
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const url = new URL(req.url);
   const res = await getSummaryBySlug((await params).slug.toLowerCase());
-  if (!res) return new Response("Not found", { status: 404 });
+  if (!res || res.summary.page.private) return new Response("Not found", { status: 404 });
   const componentId = url.searchParams.get("component");
   const comp = componentId ? res.summary.components.find((c) => c.id === componentId) : null;
   const status: ComponentStatus = comp?.status ?? res.summary.overall;
