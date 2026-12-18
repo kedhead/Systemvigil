@@ -17,6 +17,7 @@ import {
   signViewer,
   unsubscribe,
   viewerCookieName,
+  viewerFromSso,
 } from "@systemvigil/db";
 import { attempt, list, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -100,6 +101,18 @@ export async function redeemAccess(_: ActionResult, fd: FormData): Promise<Actio
   const slug = str(fd, "slug").toLowerCase();
   const res = await redeemViewerLink(slug, str(fd, "t"));
   if (!res) return { error: "This link has expired or was already used. Ask for a new one." };
+  return startViewer(slug, res);
+}
+
+/** Private page: signed in with the org's SSO. */
+export async function ssoAccess(slug: string, idToken: string): Promise<ActionResult> {
+  const s = String(slug).toLowerCase();
+  const res = await viewerFromSso(s, String(idToken));
+  if (!res) return { error: "Your account doesn't have access to this page." };
+  return startViewer(s, res);
+}
+
+async function startViewer(slug: string, res: { pageId: string; email: string }): Promise<ActionResult> {
   const secure = (await headers()).get("x-forwarded-proto") === "https" || process.env.NODE_ENV === "production";
   (await cookies()).set(viewerCookieName(res.pageId), await signViewer(res.pageId, res.email), {
     httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: VIEWER_MAX_AGE_S,

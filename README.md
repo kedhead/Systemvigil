@@ -176,6 +176,34 @@ adding a signed `x-sv-gate` header. `/s` pages refuse private content without th
 private pages. Signing keys are made on first use in the `serverSecrets` collection (clients
 can't read it), so there's nothing to configure.
 
+## Single sign-on (SSO)
+
+Business orgs can sign in with their own SAML 2.0 or OpenID Connect provider (Okta, Entra ID,
+Google Workspace, OneLogin…). Each org gets its own Identity Platform **tenant** holding one
+provider, so a customer's IdP can only ever sign people into that customer's org. Owners set it
+up on Dashboard → Single sign-on: provider details, then email domains proven with a TXT record
+(`_systemvigil-sso.<domain>` = `systemvigil-sso=<token>`), then switch it on. People on verified
+domains use "Sign in with SSO" and join as Members on first sign-in (within the seat limit).
+"Require SSO" turns away password/Google sign-ins for admins and members on those domains
+(owners keep them, so nobody gets locked out). Private status pages offer "Sign in with company
+SSO" too, and everyone on the verified domains may view them.
+
+One-time setup (Firebase console and Cloud Shell):
+
+1. Authentication → Settings → upgrade to **Firebase Authentication with Identity Platform**
+   (pay-as-you-go; SAML/OIDC sign-ins are billed per monthly active user after the free tier).
+2. Authentication → Settings → **Multi-tenancy** → allow tenants.
+3. Let the web app manage tenants:
+   ```sh
+   gcloud projects add-iam-policy-binding systemvigil-61416 \
+     --member=serviceAccount:firebase-app-hosting-compute@systemvigil-61416.iam.gserviceaccount.com \
+     --role=roles/identityplatform.admin
+   ```
+
+The SAML ACS / OIDC redirect URL shown to customers is `https://<authDomain>/__/auth/handler`
+(`<project>.firebaseapp.com`, or the app's own host when `AUTH_SAME_ORIGIN` is on). Locally the
+Auth emulator has tenants but no provider configs; its sign-in popup stands in for the IdP.
+
 ## Tests
 
 ```bash
