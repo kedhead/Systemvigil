@@ -6,6 +6,7 @@ import {
   overallStatus,
   hasFeature,
   activeHost,
+  customFrom,
   INTEGRATION_FEATURE,
   planRecipients,
   planAllowsPush,
@@ -151,6 +152,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
     : undefined;
 
   const ent = entitlementsFor(orgSnap.data() as Org | undefined, now);
+  const subscriberFrom = hasFeature(ent, "customEmailDomain") ? customFrom(page) ?? undefined : undefined;
   const poweredBy = page.branding.hidePoweredBy && hasFeature(ent, "whiteLabel") ? "" : " Powered by System Vigil.";
   const toMessage = (r: Recipient): EmailMessage => {
     if (r.kind === "subscriber") {
@@ -167,7 +169,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
         unsubscribeUrl,
       });
       const oneClickUnsubscribeUrl = pub(`/unsubscribe/one-click?id=${r.subscriberId}&t=${r.subscriberToken}`);
-      return { to: r.email, subject: `[${page.name}] ${heading}`, html, text, oneClickUnsubscribeUrl };
+      return { to: r.email, subject: `[${page.name}] ${heading}`, html, text, oneClickUnsubscribeUrl, from: subscriberFrom };
     }
     const why = r.kind === "personal" ? `Matched your alert rule "${r.ruleName}".` : `Sent to you as part of the ${r.teamName} team.`;
     const footer = r.kind === "personal"

@@ -24,3 +24,4 @@ export * from "./locations";
 export * from "./external";
 export * from "./x";
 export * from "./domains";
+export * from "./email-domains";

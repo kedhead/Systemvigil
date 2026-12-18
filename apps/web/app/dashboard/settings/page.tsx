@@ -7,7 +7,7 @@ import { getEntitlements, publicPageUrl } from "@systemvigil/db";
 import { CopyField } from "@/components/copy-field";
 import { PlanNote } from "@/components/plan-note";
 import { ConfirmButton } from "@/components/action-form";
-import { checkDomain, connectDomain, disconnectDomain, saveAppearance, saveSettings } from "./actions";
+import { checkDomain, connectDomain, disconnectDomain, disconnectEmailDomain, saveAppearance, saveEmailDomain, saveSettings, verifyEmailDomain } from "./actions";
 
 export const metadata = { title: "Page settings" };
 
@@ -141,6 +141,66 @@ export default async function Page() {
             </div>
             {page.domain.checkedAt && <p className="text-xs text-slate-400">Last checked {new Date(page.domain.checkedAt).toUTCString()}</p>}
           </div>
+        )}
+      </section>
+
+      <section id="email-domain" className="card mt-8 max-w-2xl space-y-4 p-6">
+        <div>
+          <h2 className="font-semibold">Email sending address</h2>
+          <p className="text-sm text-slate-500">Send subscriber emails from your own address, like status@yourcompany.com, instead of ours.</p>
+        </div>
+        {!hasFeature(plan, "customEmailDomain") ? (
+          <PlanNote>Your own email address is part of the {cheapestPlanWith("customEmailDomain").name} plan.</PlanNote>
+        ) : (
+          <>
+            <ActionForm action={saveEmailDomain} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+              <div>
+                <label className="label" htmlFor="ed-address">From address</label>
+                <input id="ed-address" name="address" type="email" className="input" placeholder="status@yourcompany.com" defaultValue={page.emailDomain ? `${page.emailDomain.localPart}@${page.emailDomain.domain}` : ""} required />
+              </div>
+              <div>
+                <label className="label" htmlFor="ed-name">From name</label>
+                <input id="ed-name" name="fromName" className="input" placeholder={page.name} defaultValue={page.emailDomain?.fromName ?? ""} />
+              </div>
+              <SubmitButton>{page.emailDomain ? "Update" : "Set up"}</SubmitButton>
+            </ActionForm>
+            {page.emailDomain && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-mono text-sm">{page.emailDomain.domain}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${page.emailDomain.state === "verified" ? "bg-emerald-100 text-emerald-800" : page.emailDomain.state === "failed" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
+                    {page.emailDomain.state === "verified" ? "Verified" : page.emailDomain.state === "failed" ? "Check failed" : "Waiting for DNS"}
+                  </span>
+                </div>
+                {page.emailDomain.state !== "verified" && (
+                  <>
+                    <p className="text-sm text-slate-600">Add these records at your DNS provider. They let us send for your domain without touching your normal email.</p>
+                    <div className="overflow-x-auto rounded-lg border border-slate-200">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-slate-500"><tr><th className="px-3 py-2">Type</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Value</th><th className="px-3 py-2">Status</th></tr></thead>
+                        <tbody className="divide-y divide-slate-100 font-mono">
+                          {page.emailDomain.records.map((r) => (
+                            <tr key={`${r.type}${r.name}${r.value}`}>
+                              <td className="px-3 py-2">{r.type}{r.priority != null ? ` (priority ${r.priority})` : ""}</td>
+                              <td className="break-all px-3 py-2">{r.name}</td>
+                              <td className="break-all px-3 py-2">{r.value}</td>
+                              <td className="px-3 py-2 font-sans">{r.ok ? <span className="text-emerald-700">Found</span> : <span className="text-amber-700">Missing</span>}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="hint">Until it&apos;s verified, emails keep coming from our address, so nothing breaks in the meantime.</p>
+                  </>
+                )}
+                {page.emailDomain.message && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{page.emailDomain.message}</p>}
+                <div className="flex flex-wrap items-start gap-2">
+                  {page.emailDomain.state !== "verified" && <ActionForm action={verifyEmailDomain}><SubmitButton className="btn-secondary" pendingText="Checking…">Check records</SubmitButton></ActionForm>}
+                  <form action={disconnectEmailDomain}><ConfirmButton className="btn-danger" message="Stop sending from your domain? Emails go back to our address.">Remove</ConfirmButton></form>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </section>
 

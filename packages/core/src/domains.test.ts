@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isApex, normalizeHostname, ownershipRecord, txtMatches } from "./domains";
+import { customFrom, fromHeader, isApex, normalizeHostname, normalizeLocalPart, ownershipRecord, txtMatches } from "./domains";
 
 describe("normalizeHostname", () => {
   it("cleans up what people paste", () => {
@@ -29,5 +29,21 @@ describe("ownership TXT", () => {
   it("spots apex domains", () => {
     expect(isApex("acme.com")).toBe(true);
     expect(isApex("status.acme.com")).toBe(false);
+  });
+});
+
+describe("email sending domain", () => {
+  it("validates the local part", () => {
+    expect(normalizeLocalPart(" Status ")).toBe("status");
+    expect(normalizeLocalPart("no-reply")).toBe("no-reply");
+    expect(() => normalizeLocalPart("a b")).toThrow();
+    expect(() => normalizeLocalPart("x..y")).toThrow();
+    expect(() => normalizeLocalPart("st@tus")).toThrow();
+  });
+  it("builds a safe From header only once verified", () => {
+    const base = { domain: "acme.com", localPart: "status", fromName: null, providerId: "d1", records: [], message: null, checkedAt: null, verifiedAt: null, createdAt: 0 };
+    expect(customFrom({ name: "Acme", emailDomain: { ...base, state: "pending" } })).toBeNull();
+    expect(customFrom({ name: 'Acme "Status"\r\nBcc: x', emailDomain: { ...base, state: "verified" } })).toBe('"Acme StatusBcc: x" <status@acme.com>');
+    expect(fromHeader("", "a@b.com")).toBe('"a@b.com" <a@b.com>');
   });
 });

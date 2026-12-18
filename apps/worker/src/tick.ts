@@ -20,6 +20,7 @@ import {
   recomputeComponentStatuses,
   refs,
   runDomainChecks,
+  runEmailDomainChecks,
   runExternalSources,
   transitionMaintenance,
   withId,
@@ -181,7 +182,11 @@ export async function runRollups(now = Date.now()) {
     console.error("[worker] domains", e);
     return null;
   });
-  return { components: updated, pages: pages.size, domains };
+  const emailDomains = await runEmailDomainChecks(now).catch((e) => {
+    console.error("[worker] email domains", e);
+    return null;
+  });
+  return { components: updated, pages: pages.size, domains, emailDomains };
 }
 
 export async function tick(now = Date.now()) {
