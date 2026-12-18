@@ -3,9 +3,11 @@ import {
   addMinutes,
   dayKey,
   emptyDay,
+  effectiveIntervalSeconds,
   evaluateCheck,
   trimRecent,
   type Component,
+  type Entitlements,
   type Maintenance,
   type Monitor,
 } from "@systemvigil/core";
@@ -22,7 +24,9 @@ import {
   runDomainChecks,
   runEmailDomainChecks,
   billSmsOverage,
+  getEntitlements,
   purgeUnconfirmed,
+  runnableMonitors,
   runExternalSources,
   transitionMaintenance,
   withId,
@@ -48,14 +52,36 @@ async function pool<T>(items: T[], size: number, fn: (t: T) => Promise<void>) {
 /** Run every enabled monitor whose nextRunAt has passed. */
 export async function runDueMonitors(now = Date.now()) {
   const due = await firestore().collectionGroup("monitors").where("nextRunAt", "<=", now).get();
+  // What each org's plan allows, worked out once per tick.
+  const plans = new Map<string, Promise<{ ent: Entitlements; runnable: Set<string> }>>();
+  const planFor = (orgId: string) => {
+    if (!plans.has(orgId)) {
+      plans.set(orgId, (async () => {
+        const ent = await getEntitlements(orgId, now);
+        if (ent.limits.monitors === Number.POSITIVE_INFINITY) return { ent, runnable: new Set<string>(["*"]) };
+        const all = await refs.monitors(orgId).select("createdAt", "enabled").get();
+        return { ent, runnable: runnableMonitors(ent, all.docs.map((d) => ({ id: d.id, ...(d.data() as Pick<Monitor, "createdAt" | "enabled">) }))) };
+      })());
+    }
+    return plans.get(orgId)!;
+  };
   let ran = 0;
+  let paused = 0;
   await pool(due.docs, 10, async (snap) => {
     const m = withId<Monitor>(snap);
     if (!m.enabled) return;
+    const { ent, runnable } = await planFor(m.orgId);
+    const interval = effectiveIntervalSeconds(ent, m.intervalSeconds);
+    const allowed = runnable.has("*") || runnable.has(m.id);
     // Claim the run: fails if another tick touched this monitor since we read it.
     try {
-      await snap.ref.update({ nextRunAt: now + m.intervalSeconds * 1000 }, { lastUpdateTime: snap.updateTime });
+      await snap.ref.update({ nextRunAt: now + interval * 1000, planPaused: !allowed }, { lastUpdateTime: snap.updateTime });
     } catch {
+      return;
+    }
+    // Over the plan's monitor limit after a downgrade: keep the schedule, skip the check.
+    if (!allowed) {
+      paused++;
       return;
     }
     ran++;
@@ -122,7 +148,7 @@ export async function runDueMonitors(now = Date.now()) {
     }
     await snap.ref.update(patch);
   });
-  return { due: due.size, ran };
+  return { due: due.size, ran, paused };
 }
 
 /** Auto start/end maintenance windows. */

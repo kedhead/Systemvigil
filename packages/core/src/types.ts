@@ -274,6 +274,8 @@ export interface Monitor {
   /** Metric fed by this check's response time, if any. */
   metricId?: string | null;
   nextRunAt: number;
+  /** Set by the worker: over the plan's uptime-check limit, so not running. */
+  planPaused?: boolean;
   createdAt: number;
 }
 

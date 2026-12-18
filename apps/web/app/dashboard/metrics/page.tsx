@@ -1,5 +1,5 @@
 import { cheapestPlanWith, emptySeries, formatMetric, PLANS, type Metric, type Monitor } from "@systemvigil/core";
-import { appUrl, getEntitlements, getUsage, listMetrics } from "@systemvigil/db";
+import { appUrl, getEntitlements, getUsage, listMetrics, metricsWithinPlan } from "@systemvigil/db";
 import { requireSession } from "@/lib/session";
 import { loadMonitors } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
@@ -69,7 +69,7 @@ export default async function Page() {
       </>
     );
   }
-  const [metrics, monitors, plan, usage] = await Promise.all([listMetrics(s.orgId, s.pageId), loadMonitors(s), getEntitlements(s.orgId), getUsage(s.orgId)]);
+  const [metrics, monitors, plan, usage, covered] = await Promise.all([listMetrics(s.orgId, s.pageId), loadMonitors(s), getEntitlements(s.orgId), getUsage(s.orgId), metricsWithinPlan(s.orgId)]);
   const limit = plan.limits.metrics;
   const canAdd = usage.metrics < limit;
   const now = Date.now();
@@ -102,6 +102,7 @@ export default async function Page() {
                       <h2 className="font-semibold">
                         {m.name}
                         {!m.visible && <span className="ml-2 text-xs font-normal text-slate-500">hidden</span>}
+                        {!covered.has(m.id) && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800" title="Over your plan's metric limit, so it isn't shown on your status page">Over plan limit</span>}
                       </h2>
                       <p className="mt-1 text-sm text-slate-600">{sourceText(m, monitors)}</p>
                       <p className="mt-0.5 text-xs text-slate-500">

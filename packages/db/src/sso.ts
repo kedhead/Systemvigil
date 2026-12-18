@@ -294,5 +294,8 @@ export async function admitSignIn(decoded: DecodedIdToken, now = Date.now()): Pr
 /** For an existing session: does this org now require SSO from this (non-SSO) user? */
 export async function ssoNowRequired(orgId: string, role: string, email: string, viaSso: boolean): Promise<boolean> {
   if (viaSso) return false;
-  return ssoRequiredFor((await loadOrg(orgId))?.sso, role, email);
+  const org = await loadOrg(orgId);
+  // After a downgrade SSO sign-in is off, so "require SSO" must not lock people out.
+  if (!hasFeature(entitlementsFor(org), "sso")) return false;
+  return ssoRequiredFor(org?.sso, role, email);
 }
