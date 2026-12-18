@@ -18,6 +18,7 @@ const NAV = [
   ["/dashboard/metrics", "Metrics"],
   ["/dashboard/subscribers", "Subscribers"],
   ["/dashboard/members", "Members"],
+  ["/dashboard/sso", "Single sign-on"],
   ["/dashboard/teams", "Teams"],
   ["/dashboard/integrations", "Integrations"],
   ["/dashboard/api", "API keys"],

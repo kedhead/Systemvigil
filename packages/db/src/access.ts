@@ -7,6 +7,8 @@ import {
   VIEWER_LINK_TTL_MS,
   VIEWER_LINKS_PER_PAGE_PER_HOUR,
   VIEWER_SESSION_DAYS,
+  SSO_PROVIDER_ID,
+  emailDomain,
   activeHost,
   customFrom,
   emailAllowed,
@@ -20,6 +22,7 @@ import { adminAuth, firestore } from "./admin";
 import { getMailer, renderEmail } from "./email";
 import { publicPageUrl } from "./feeds";
 import { refs, withId } from "./refs";
+import { verifyAuth } from "./sso";
 import { rebuildSummary } from "./summary";
 
 // ---------- Server secrets (no manual setup: made on first use) ----------
@@ -63,6 +66,10 @@ export interface PageGate {
   pageId: string;
   slug: string;
   access: PageAccess;
+  /** The org's verified SSO domains while SSO is on: their people are allowed viewers too. */
+  ssoDomains: string[];
+  /** SSO tenant, for "Sign in with SSO" on the access page. */
+  sso: { tenantId: string; providerId: string; protocol: "saml" | "oidc" } | null;
 }
 
 const GATE_TTL_MS = 30_000;
@@ -77,7 +84,15 @@ export async function privateGate(slug: string, now = Date.now()): Promise<PageG
   if (s.exists) {
     const { orgId, pageId } = s.data() as { orgId: string; pageId: string };
     const page = (await refs.page(orgId, pageId).get()).data() as Page | undefined;
-    if (page?.access?.private) gate = { orgId, pageId, slug, access: page.access };
+    if (page?.access?.private) {
+      const org = (await refs.org(orgId).get()).data() as Org | undefined;
+      const sso = org?.sso?.enabled && hasFeature(entitlementsFor(org, now), "sso") ? org.sso : null;
+      gate = {
+        orgId, pageId, slug, access: page.access,
+        ssoDomains: sso ? sso.domains.filter((d) => d.verified).map((d) => d.domain) : [],
+        sso: sso ? { tenantId: sso.tenantId, providerId: SSO_PROVIDER_ID[sso.protocol], protocol: sso.protocol } : null,
+      };
+    }
   }
   if (gateCache.size > 5000) gateCache.clear();
   gateCache.set(slug, { at: now, gate });
@@ -127,14 +142,14 @@ export async function isMemberEmail(orgId: string, email: string, now = Date.now
 
 /** May this email see the page right now? Rechecked on every request, so removing someone takes effect within 30s. */
 export async function viewerAllowed(gate: PageGate, email: string, now = Date.now()): Promise<boolean> {
-  return emailAllowed(gate.access, email) || (await isMemberEmail(gate.orgId, email, now));
+  return emailAllowed(gate.access, email) || gate.ssoDomains.includes(emailDomain(email)) || (await isMemberEmail(gate.orgId, email, now));
 }
 
 /** A signed-in dashboard user (Firebase session cookie) who belongs to the page's org. */
 export async function sessionIsMember(gate: PageGate, sessionCookie: string | undefined, now = Date.now()): Promise<boolean> {
   if (!sessionCookie) return false;
   try {
-    const decoded = await adminAuth().verifySessionCookie(sessionCookie);
+    const decoded = await verifyAuth(sessionCookie, "session", false);
     return !!decoded.email && (await isMemberEmail(gate.orgId, decoded.email, now));
   } catch {
     return false;
@@ -205,6 +220,18 @@ export async function redeemViewerLink(slug: string, token: string, now = Date.n
     tx.delete(ref);
     return d.expiresAt.toMillis() > now ? d.email : null;
   });
+  if (!email || !(await viewerAllowed(gate, email, now))) return null;
+  return { pageId: gate.pageId, email };
+}
+
+/** "Sign in with SSO" on a private page: an ID token from the org's own tenant, for an allowed address. */
+export async function viewerFromSso(slug: string, idToken: string, now = Date.now()): Promise<{ pageId: string; email: string } | null> {
+  const gate = await privateGate(slug, now);
+  if (!gate?.sso) return null;
+  const auth = adminAuth().tenantManager().authForTenant(gate.sso.tenantId);
+  const decoded = await auth.verifyIdToken(idToken, true).catch(() => null);
+  if (!decoded || decoded.firebase.tenant !== gate.sso.tenantId || now / 1000 - decoded.auth_time > 300) return null;
+  const email = (decoded.email ?? "").toLowerCase();
   if (!email || !(await viewerAllowed(gate, email, now))) return null;
   return { pageId: gate.pageId, email };
 }

@@ -16,3 +16,4 @@ export * from "./domains";
 export * from "./custom-css";
 export * from "./sms";
 export * from "./access";
+export * from "./sso";

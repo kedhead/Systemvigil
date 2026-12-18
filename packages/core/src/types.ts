@@ -75,6 +75,8 @@ export interface Org {
   billingInterval?: "month" | "year" | null;
   cancelAtPeriodEnd?: boolean;
   currentPeriodEnd?: number | null;
+  /** Single sign-on (see sso.ts). */
+  sso?: import("./sso").OrgSso | null;
   defaultPageId: string;
   createdAt: number;
 }

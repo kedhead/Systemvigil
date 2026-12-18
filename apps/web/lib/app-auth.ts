@@ -1,7 +1,7 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError } from "zod";
-import { adminAuth, getUserContext, type Session } from "@systemvigil/db";
+import { getUserContext, ssoNowRequired, verifyAuth, type Session } from "@systemvigil/db";
 
 /**
  * Auth for the mobile app's JSON API: `Authorization: Bearer <Firebase ID token>`.
@@ -13,15 +13,18 @@ export async function appSession(req: NextRequest): Promise<Session | NextRespon
   if (!token) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   let uid: string;
   let email: string;
+  let sso: boolean;
   try {
-    const decoded = await adminAuth().verifyIdToken(token, true);
+    const decoded = await verifyAuth(token, "id");
     uid = decoded.uid;
     email = decoded.email ?? "";
+    sso = !!decoded.firebase.tenant;
   } catch {
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   }
   const ctx = await getUserContext(uid);
   if (!ctx) return NextResponse.json({ error: "Finish setting up your account on the web first", code: "no_org" }, { status: 403 });
+  if (await ssoNowRequired(ctx.orgId, ctx.role, email, sso)) return NextResponse.json({ error: "Your organization requires single sign-on", code: "sso_required" }, { status: 403 });
   return { uid, email, ...ctx };
 }
 
