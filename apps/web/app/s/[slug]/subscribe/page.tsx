@@ -1,27 +1,17 @@
 import { loadPublic } from "@/lib/public";
-import { ActionForm, SubmitButton } from "@/components/action-form";
-import { subscribe } from "../actions";
+import { smsOffered } from "@systemvigil/db";
+import { SubscribeChoice } from "./choice";
 
 export default async function SubscribePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { summary } = await loadPublic(slug);
+  const { summary, orgId } = await loadPublic(slug);
+  const canText = await smsOffered(orgId);
   const known = new Set(summary.groups.map((g) => g.id));
   const sections = [
     { id: null as string | null, name: "", items: summary.components.filter((c) => !c.groupId || !known.has(c.groupId)) },
     ...summary.groups.map((g) => ({ id: g.id as string | null, name: g.name, items: summary.components.filter((c) => c.groupId === g.id) })),
   ].filter((x) => x.items.length);
-  return (
-    <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <h1 className="text-xl font-semibold">Get status updates by email</h1>
-      <p className="mt-1 text-sm text-slate-500">We&apos;ll email you when {summary.page.name} has an incident or scheduled maintenance.</p>
-      <ActionForm action={subscribe} className="mt-6 space-y-5" resetOnSuccess>
-        <input type="hidden" name="slug" value={slug} />
-        <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
-        <div>
-          <label className="label dark:text-slate-300" htmlFor="email">Email</label>
-          <input id="email" name="email" type="email" required className="input dark:border-slate-700 dark:bg-slate-950" placeholder="you@company.com" />
-        </div>
-        {summary.components.length > 1 && (
+  const scope = summary.components.length > 1 ? (
           <fieldset>
             <legend className="label dark:text-slate-300">Only notify me about <span className="font-normal text-slate-400">(leave empty for everything)</span></legend>
             {sections.map((sec) => (
@@ -41,11 +31,10 @@ export default async function SubscribePage({ params }: { params: Promise<{ slug
               </div>
             ))}
           </fieldset>
-        )}
-        <SubmitButton className="btn w-full bg-brand text-white hover:opacity-90" pendingText="Subscribing…">
-          Subscribe
-        </SubmitButton>
-      </ActionForm>
+  ) : null;
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <SubscribeChoice slug={slug} pageName={summary.page.name} canText={canText} scope={scope} />
     </div>
   );
 }

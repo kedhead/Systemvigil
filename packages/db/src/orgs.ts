@@ -112,7 +112,7 @@ export class SubscriberLimitError extends Error {
 }
 
 /** Visitors never see plan talk: the owner sees the limit on their Plan page. */
-async function enforceSubscriberRoom(orgId: string, now: number) {
+export async function enforceSubscriberRoom(orgId: string, now: number) {
   try {
     await enforceLimit(orgId, "subscribers", 1, now);
   } catch (e) {

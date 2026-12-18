@@ -8,11 +8,12 @@ import {
   featuresAddedBy,
   fmtSeconds,
   formatLimit,
+  SMS_OVERAGE_CENTS,
   type LimitKey,
   YEARLY_MONTHS,
   type Org,
 } from "@systemvigil/core";
-import { billingEnabled, getEntitlements, getUsage, refs } from "@systemvigil/db";
+import { billingEnabled, getEntitlements, getUsage, refs, smsSentThisMonth } from "@systemvigil/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { openPortal, startCheckout } from "./actions";
 import { requireSession } from "@/lib/session";
@@ -47,7 +48,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ i
   const s = await requireSession();
   const sp = await searchParams;
   const yearly = sp.interval === "year";
-  const [plan, usage, orgSnap] = await Promise.all([getEntitlements(s.orgId), getUsage(s.orgId), refs.org(s.orgId).get()]);
+  const [plan, usage, orgSnap, texts] = await Promise.all([getEntitlements(s.orgId), getUsage(s.orgId), refs.org(s.orgId).get(), smsSentThisMonth(s.orgId)]);
   const org = orgSnap.data() as Org;
   const billing = billingEnabled();
   const owner = s.role === "owner";
@@ -91,6 +92,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ i
             </div>
           ))}
         </div>
+        {(plan.smsIncluded > 0 || texts > 0) && (
+          <div className="mt-5 max-w-md">
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">Text messages this month</span>
+              <span className="font-medium">{texts.toLocaleString("en-US")} / {plan.smsIncluded.toLocaleString("en-US")} included</span>
+            </div>
+            <Meter used={Math.min(texts, plan.smsIncluded)} max={plan.smsIncluded} />
+            <p className="hint mt-1">
+              {texts > plan.smsIncluded
+                ? `${(texts - plan.smsIncluded).toLocaleString("en-US")} extra so far, billed at ${SMS_OVERAGE_CENTS}¢ each early next month.`
+                : subscribed
+                  ? `Texts beyond that cost ${SMS_OVERAGE_CENTS}¢ each, billed early next month. Sign-up codes count too.`
+                  : "Sign-up codes count too. Texting pauses at the included amount until you subscribe; after that, extra texts are 3¢ each."}
+            </p>
+          </div>
+        )}
         <p className="hint mt-4">Uptime checks can run as often as every {fmtSeconds(plan.minCheckIntervalSeconds)}. Subscribers count once they confirm. Pending invitations take a seat until they expire.</p>
       </section>
 

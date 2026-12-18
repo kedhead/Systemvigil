@@ -41,3 +41,16 @@ env:
   # - variable: STRIPE_AUTOMATIC_TAX
   #   value: "1"
   #   availability: [RUNTIME]
+  # Text messages through Twilio (README, Text messages). Uncomment once the secrets exist:
+  #   firebase apphosting:secrets:set twilio-account-sid
+  #   firebase apphosting:secrets:set twilio-auth-token
+  #   firebase apphosting:secrets:set twilio-messaging-service-sid
+  # - variable: TWILIO_ACCOUNT_SID
+  #   secret: twilio-account-sid
+  #   availability: [RUNTIME]
+  # - variable: TWILIO_AUTH_TOKEN
+  #   secret: twilio-auth-token
+  #   availability: [RUNTIME]
+  # - variable: TWILIO_MESSAGING_SERVICE_SID
+  #   secret: twilio-messaging-service-sid
+  #   availability: [RUNTIME]

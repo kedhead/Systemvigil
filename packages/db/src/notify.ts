@@ -7,6 +7,8 @@ import {
   hasFeature,
   activeHost,
   customFrom,
+  maskPhone,
+  smsText,
   INTEGRATION_FEATURE,
   planRecipients,
   planAllowsPush,
@@ -35,6 +37,7 @@ import { activeDevicesFor, dropStaleDevices } from "./devices";
 import { getPushSender } from "./push";
 import { deliverToIntegrations } from "./integrations";
 import { publicPageUrl } from "./feeds";
+import { sendSmsToSubscribers, smsConfigured } from "./sms";
 import { refs, withId } from "./refs";
 
 export interface NotifyEvent {
@@ -91,7 +94,7 @@ export const DEFAULT_AUDIENCE: Audience = { subscribers: true, teams: "auto" };
  * phones (personal push rules and team members). POC runs inline; MVP moves
  * the fan-out to Cloud Tasks.
  */
-export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushed: number; integrations: number }> {
+export async function notify(orgId: string, pageId: string, event: NotifyEvent, now = Date.now()): Promise<AudienceRecord & { sent: number; failed: number; pushed: number; integrations: number; texted: number }> {
   const audience = event.audience ?? DEFAULT_AUDIENCE;
   const wantSubs = audience.subscribers && !event.internal;
   const [orgSnap, pageSnap, compsSnap, subsSnap, rulesSnap, membersSnap, teamsSnap] = await Promise.all([
@@ -215,6 +218,22 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
       recipientId: r.subscriberId ?? r.uid ?? r.email, to: r.email, status, error, createdAt: now, expiresAt,
     });
   });
+  // Text subscribers (Pro+). One short message per number; usage is counted for billing.
+  let texted = 0;
+  if (plan.sms.length && hasFeature(ent, "sms") && smsConfigured()) {
+    const body = smsText({ kind: event.kind, pageName: page.name, title: event.title, status: event.badge, url: publicUrl });
+    const r = await sendSmsToSubscribers(orgId, pageId, plan.sms, body, ent.smsIncluded, now).catch((e) => {
+      console.error("[notify] sms failed", e);
+      return null;
+    });
+    texted = r?.sent ?? 0;
+    for (const x of r?.results ?? []) {
+      log.set(refs.notifications().doc(), {
+        orgId, pageId, kind: event.kind, refId: event.refId, channel: "sms", audience: "subscriber", via: "subscriber", teamId: null,
+        recipientId: x.subscriberId, to: maskPhone(x.phone), status: x.ok ? "sent" : "failed", error: x.error ?? null, createdAt: now, expiresAt,
+      });
+    }
+  }
   const pushed = await sendPush({ orgId, pageId, event, plan, org: orgSnap.data() as Org | undefined, pageName: page.name, affected, now, expiresAt, log });
   await log.commit();
   const hooks = await deliverToIntegrations(orgId, pageId, {
@@ -236,6 +255,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
     sent,
     failed,
     pushed,
+    texted,
   };
 }
 
@@ -302,5 +322,5 @@ async function sendPush(a: {
 
 /** The part of a notify() result that's stored on the update. */
 export function audienceRecord(r: Awaited<ReturnType<typeof notify>>): AudienceRecord {
-  return { subscribers: r.subscribers, teams: r.teams, notifiedTeams: r.notifiedTeams, recipientCount: r.recipientCount };
+  return { subscribers: r.subscribers, teams: r.teams, notifiedTeams: r.notifiedTeams, recipientCount: r.recipientCount, ...(r.texted ? { texted: r.texted } : {}) };
 }

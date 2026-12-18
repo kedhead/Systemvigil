@@ -132,6 +132,34 @@ to re-check every 15 minutes until verified. Until then mail keeps coming from `
 Each customer domain counts toward your Resend plan's domain limit, so pick a Resend plan
 that allows enough domains.
 
+## Text messages (SMS)
+
+Pro and Business pages can offer text alerts (US and Canadian numbers). Visitors pick
+"Text message" on the subscribe page, tick the consent box and confirm with a 6-digit code.
+Pro includes 100 texts a month and Business 500; sign-up codes count. Paying customers can go
+up to 2,000 more, which the worker invoices at 3¢ each in the first days of the next month
+(a separate Stripe invoice). Trials and internal orgs stop at the included texts.
+Replying STOP removes the number from every page.
+
+Setup (Twilio):
+
+1. Create a Twilio account and upgrade it (trial accounts only text verified numbers).
+2. Buy a US local number, then register it for A2P 10DLC (Messaging > Regulatory compliance):
+   a brand for your business and a campaign of type "Account notifications". Carriers block
+   unregistered traffic. Approval takes a few days; a toll-free number with toll-free
+   verification is the alternative.
+3. Create a Messaging Service, add the number to it, and under Integration set
+   "Send a webhook" to `https://<your app>/api/sms/inbound`. Keep Advanced Opt-Out on, so Twilio
+   answers STOP and HELP itself.
+4. Store the Account SID, Auth Token and Messaging Service SID (`MG...`) as secrets
+   (`firebase apphosting:secrets:set twilio-account-sid`, `twilio-auth-token`,
+   `twilio-messaging-service-sid`), uncomment the three entries in `apps/web/apphosting.yaml`,
+   and re-run `scripts/deploy-worker.sh` so the worker picks them up too.
+5. `firebase deploy --only firestore:indexes` (subscriber lookups by number and usage by month).
+
+Without Twilio set, the "Text message" option is hidden. For local testing, `SMS_CONSOLE=1`
+prints texts to the console instead.
+
 ## Tests
 
 ```bash
