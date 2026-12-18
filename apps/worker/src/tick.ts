@@ -22,6 +22,7 @@ import {
   runDomainChecks,
   runEmailDomainChecks,
   billSmsOverage,
+  purgeUnconfirmed,
   runExternalSources,
   transitionMaintenance,
   withId,
@@ -194,7 +195,11 @@ export async function runRollups(now = Date.now()) {
         return null;
       })
     : null;
-  return { components: updated, pages: pages.size, domains, emailDomains, smsBilling };
+  const unconfirmed = await purgeUnconfirmed(now).catch((e) => {
+    console.error("[worker] purge unconfirmed", e);
+    return null;
+  });
+  return { components: updated, pages: pages.size, domains, emailDomains, smsBilling, unconfirmed };
 }
 
 export async function tick(now = Date.now()) {

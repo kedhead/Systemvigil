@@ -216,6 +216,16 @@ Business pages (Page settings → Custom HTML and code) can add:
 - **JavaScript**, which runs **only on the page's own custom domain**. On our app host the
   dashboard and every customer's page share an origin, so customer scripts never run there.
 
+## Subscriber compliance
+
+Every subscriber carries a `consent` record: the method (signed up on the page, by text, imported and confirmed, imported and vouched for), the exact wording they agreed to, the IP and browser of the request, and when and from where they confirmed. Sign-ups, confirmations, opt-outs, removals and erasures also go to `orgs/{id}/consentLog`, which stores a SHA-256 of the address rather than the address and expires after 3 years (TTL on `expiresAt`).
+
+- **Mailing address** (all plans): Subscribers → Privacy and compliance. It's added to the footer of subscriber and confirmation emails (CAN-SPAM).
+- **Business plan**: CSV export of every subscriber with consent evidence (`/dashboard/subscribers/export`), "Erase a person" for deletion requests (removes the address or number from every page and deletes its sent-email history), and the consent log.
+- **Unconfirmed sign-ups** are deleted by the worker's rollup after 7 days.
+
+After deploying: `firebase deploy --only firestore:indexes` (collection-group index on `subscribers` confirmed + createdAt, and the consentLog TTL), then redeploy the worker.
+
 ## Tests
 
 ```bash

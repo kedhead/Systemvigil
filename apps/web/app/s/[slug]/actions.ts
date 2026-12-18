@@ -1,5 +1,5 @@
 "use server";
-import { normalizePhone, subscribeSchema } from "@systemvigil/core";
+import { clientIp, normalizePhone, subscribeSchema } from "@systemvigil/core";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
@@ -22,6 +22,12 @@ import {
 import { attempt, list, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
+/** Where a sign-up came from, kept as consent evidence. */
+async function requestMeta() {
+  const h = await headers();
+  return { ip: clientIp(h.get("x-forwarded-for"), h.get("x-real-ip")), userAgent: h.get("user-agent") };
+}
+
 /** The page for a subscribe form. Private pages only accept sign-ups from viewers the proxy let in. */
 async function pageForForm(slug: string) {
   const page = await resolveSlug(slug.toLowerCase());
@@ -36,7 +42,7 @@ export async function subscribe(_: ActionResult, fd: FormData): Promise<ActionRe
     if (str(fd, "website")) return "Check your inbox to confirm."; // honeypot
     const page = await pageForForm(str(fd, "slug"));
     const input = subscribeSchema.parse({ email: str(fd, "email"), componentIds: list(fd, "componentIds"), groupIds: list(fd, "groupIds") });
-    await requestSubscription(page.orgId, page.pageId, input.email, input.componentIds, Date.now(), input.groupIds);
+    await requestSubscription(page.orgId, page.pageId, input.email, input.componentIds, Date.now(), input.groupIds, await requestMeta());
     return `Almost done. We sent a confirmation link to ${input.email}.`;
   });
 }
@@ -44,7 +50,7 @@ export async function subscribe(_: ActionResult, fd: FormData): Promise<ActionRe
 export async function confirm(_: ActionResult, fd: FormData): Promise<ActionResult> {
   return attempt(async () => {
     const page = await resolveSlug(str(fd, "slug"));
-    if (!page || !(await confirmSubscription(page.orgId, page.pageId, str(fd, "id"), str(fd, "t")))) {
+    if (!page || !(await confirmSubscription(page.orgId, page.pageId, str(fd, "id"), str(fd, "t"), Date.now(), (await requestMeta()).ip))) {
       throw new Error("This link is invalid or has expired. Try subscribing again.");
     }
     return "You're subscribed. We'll email you when something changes.";
@@ -70,7 +76,7 @@ export async function subscribeSms(_: SmsStep, fd: FormData): Promise<SmsStep> {
     const page = await pageForForm(str(fd, "slug"));
     if (!fd.get("consent")) throw new Error("Tick the box to agree to receive texts");
     const phone = normalizePhone(str(fd, "phone"));
-    const pendingId = await requestSmsSubscription(page.orgId, page.pageId, phone, list(fd, "componentIds"), list(fd, "groupIds"));
+    const pendingId = await requestSmsSubscription(page.orgId, page.pageId, phone, list(fd, "componentIds"), list(fd, "groupIds"), Date.now(), await requestMeta());
     return { pendingId, phone, ok: "We texted you a 6-digit code." };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Something went wrong" };
@@ -81,7 +87,7 @@ export async function subscribeSms(_: SmsStep, fd: FormData): Promise<SmsStep> {
 export async function confirmSms(prev: SmsStep, fd: FormData): Promise<SmsStep> {
   const page = await resolveSlug(str(fd, "slug"));
   const id = str(fd, "pendingId");
-  const ok = !!page && /^\d{6}$/.test(str(fd, "code")) && (await confirmSmsSubscription(page.orgId, page.pageId, id, str(fd, "code")));
+  const ok = !!page && /^\d{6}$/.test(str(fd, "code")) && (await confirmSmsSubscription(page.orgId, page.pageId, id, str(fd, "code"), Date.now(), (await requestMeta()).ip));
   if (!ok) return { ...prev, pendingId: id, error: "That code didn't work. Check it, or start over for a new one." , ok: undefined };
   return { done: true, ok: "You're subscribed. We'll text you when something changes. Reply STOP any time to opt out." };
 }

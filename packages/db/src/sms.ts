@@ -10,6 +10,7 @@ import {
   SMS_CODES_PER_PAGE_PER_HOUR,
   SMS_MONTHLY_OVERAGE_CAP,
   SMS_OVERAGE_CENTS,
+  SMS_CONSENT_WORDING,
   codeText,
   entitlementsFor,
   hasFeature,
@@ -23,6 +24,7 @@ import {
 } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { enforceSubscriberRoom } from "./orgs";
+import { consentRecord, logConsent } from "./compliance";
 import { refs, withId } from "./refs";
 
 // ---------- Sending ----------
@@ -130,7 +132,10 @@ export async function smsBudgetLeft(orgId: string, included: number, now = Date.
 export async function optOutPhone(phone: string, now = Date.now()): Promise<number> {
   await refs.smsOptOut(phone).set({ at: now });
   const subs = await firestore().collectionGroup("subscribers").where("target", "==", phone).get();
-  await Promise.all(subs.docs.filter((d) => d.data().channel === "sms").map((d) => d.ref.delete()));
+  await Promise.all(subs.docs.filter((d) => d.data().channel === "sms").map(async (d) => {
+    await d.ref.delete();
+    await logConsent(d.ref.parent.parent!.parent.parent!.id, { at: now, action: "opted_out_sms", channel: "sms", pageId: d.ref.parent.parent!.id, target: phone });
+  }));
   return subs.size;
 }
 
@@ -153,6 +158,7 @@ export async function requestSmsSubscription(
   componentIds: string[],
   groupIds: string[] = [],
   now = Date.now(),
+  ctx: { ip?: string | null; userAgent?: string | null } = {},
 ): Promise<string> {
   const org = (await refs.org(orgId).get()).data() as Org | undefined;
   const ent = entitlementsFor(org, now);
@@ -175,10 +181,13 @@ export async function requestSmsSubscription(
   const prev = existing?.data() as { codeSentAt?: number } | undefined;
   if (prev?.codeSentAt && now - prev.codeSentAt < 30_000) throw new Error("We just sent a code. Wait a moment before asking for another.");
   const ref = existing?.ref ?? col.doc();
+  const pageName = ((await refs.page(orgId, pageId).get()).data() as Page | undefined)?.name ?? "this service";
+  const consent = consentRecord({ method: "sms_form", wording: SMS_CONSENT_WORDING(pageName), ip: ctx.ip, userAgent: ctx.userAgent }, now);
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const fields = {
     pendingComponentIds: componentIds, pendingGroupIds: groupIds,
     codeHash: hashCode(ref.id, code), codeExpiresAt: now + SMS_CODE_TTL_MS, codeAttempts: 0, codeSentAt: now,
+    ...(existing?.data().confirmed ? {} : { consent }),
   };
   if (existing) await ref.update(fields);
   else await ref.set({ channel: "sms", target: phone, componentIds: [], groupIds: [], confirmed: false, token: "", createdAt: now, confirmedAt: null, ...fields });
@@ -194,9 +203,9 @@ export async function requestSmsSubscription(
 }
 
 /** Step 2: check the code. */
-export async function confirmSmsSubscription(orgId: string, pageId: string, id: string, code: string, now = Date.now()): Promise<boolean> {
+export async function confirmSmsSubscription(orgId: string, pageId: string, id: string, code: string, now = Date.now(), ip: string | null = null): Promise<boolean> {
   const ref = refs.subscribers(orgId, pageId).doc(id);
-  return firestore().runTransaction(async (tx) => {
+  const ok = await firestore().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const sub = snap.data() as (Subscriber & { codeHash?: string; codeExpiresAt?: number; codeAttempts?: number; pendingComponentIds?: string[] | null; pendingGroupIds?: string[] | null }) | undefined;
     if (!sub || sub.channel !== "sms" || !sub.codeHash || !sub.codeExpiresAt) return false;
@@ -211,10 +220,13 @@ export async function confirmSmsSubscription(orgId: string, pageId: string, id: 
       confirmed: true, confirmedAt: now,
       componentIds: sub.pendingComponentIds ?? sub.componentIds, groupIds: sub.pendingGroupIds ?? sub.groupIds ?? [],
       pendingComponentIds: null, pendingGroupIds: null, codeHash: null, codeExpiresAt: null, codeAttempts: 0,
+      ...(sub.confirmed ? {} : { "consent.confirmedAt": now, "consent.confirmIp": ip }),
     });
     tx.delete(refs.smsOptOut(sub.target));
-    return true;
+    return sub.confirmed ? "rescoped" : sub.target;
   });
+  if (typeof ok === "string" && ok !== "rescoped") await logConsent(orgId, { at: now, action: "confirmed", channel: "sms", pageId, target: ok, method: "sms_form" });
+  return !!ok;
 }
 
 // ---------- Notifying ----------
