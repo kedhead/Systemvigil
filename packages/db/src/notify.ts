@@ -150,6 +150,8 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
     ? [event.message, ...inlineFiles.map((a) => `[Image: ${a.name}] ${fileUrl(a.id)}`)].join("\n\n")
     : undefined;
 
+  const ent = entitlementsFor(orgSnap.data() as Org | undefined, now);
+  const poweredBy = page.branding.hidePoweredBy && hasFeature(ent, "whiteLabel") ? "" : " Powered by System Vigil.";
   const toMessage = (r: Recipient): EmailMessage => {
     if (r.kind === "subscriber") {
       const unsubscribeUrl = pub(`/unsubscribe?id=${r.subscriberId}&t=${r.subscriberToken}`);
@@ -161,7 +163,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
         bodyHtml, bodyText, attachments: files,
         paragraphs: [...lead, affectedLine].filter(Boolean),
         cta: { label: "View status page", url: publicUrl },
-        footer: `You're subscribed to ${page.name} status updates.`,
+        footer: `You're subscribed to ${page.name} status updates.${poweredBy}`,
         unsubscribeUrl,
       });
       const oneClickUnsubscribeUrl = pub(`/unsubscribe/one-click?id=${r.subscriberId}&t=${r.subscriberToken}`);
@@ -213,7 +215,6 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
   });
   const pushed = await sendPush({ orgId, pageId, event, plan, org: orgSnap.data() as Org | undefined, pageName: page.name, affected, now, expiresAt, log });
   await log.commit();
-  const ent = entitlementsFor(orgSnap.data() as Org | undefined, now);
   const hooks = await deliverToIntegrations(orgId, pageId, {
     kind: event.kind, id: event.refId, title: event.title, status: event.badge, impact: event.impact, message: event.message,
     internal: !!event.internal, url: event.internal ? dashUrl : publicUrl,

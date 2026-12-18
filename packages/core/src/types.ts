@@ -94,6 +94,10 @@ export interface Branding {
   logoUrl?: string;
   brandColor: string;
   theme: "light" | "dark" | "system";
+  /** White-label: hide "Powered by System Vigil" (Pro+). */
+  hidePoweredBy?: boolean;
+  /** Custom CSS for the public page (Pro+), checked by cssProblem(). */
+  customCss?: string | null;
 }
 
 export interface Page {
