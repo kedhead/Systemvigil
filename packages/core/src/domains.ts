@@ -9,10 +9,12 @@ export const DOMAIN_STATES = ["pending_dns", "provisioning", "active", "error"] 
 export type DomainState = (typeof DOMAIN_STATES)[number];
 
 export interface DnsRecord {
-  type: "TXT" | "CNAME" | "A" | "AAAA";
+  type: "TXT" | "CNAME" | "A" | "AAAA" | "MX";
   /** Full record name, e.g. _systemvigil.status.acme.com */
   name: string;
   value: string;
+  /** MX only. */
+  priority?: number;
   /** Already in place, as far as we can tell. */
   ok?: boolean;
 }
@@ -85,4 +87,44 @@ export const DOMAIN_STATE_LABEL: Record<DomainState, string> = {
 /** The page's custom domain if it is live, else null. */
 export function activeHost(p: { domain?: Pick<PageDomain, "state" | "hostname"> | null } | null | undefined): string | null {
   return p?.domain?.state === "active" ? p.domain.hostname : null;
+}
+
+// ---------- Custom email sending domain ----------
+
+export type EmailDomainState = "pending" | "verified" | "failed";
+
+/** Stored on the page as `emailDomain`: subscriber emails come from local@domain once verified. */
+export interface PageEmailDomain {
+  domain: string;
+  /** The part before @, e.g. "status". */
+  localPart: string;
+  /** Display name; defaults to the page name. */
+  fromName: string | null;
+  /** Resend domain id. */
+  providerId: string | null;
+  state: EmailDomainState;
+  records: DnsRecord[];
+  message: string | null;
+  checkedAt: number | null;
+  verifiedAt: number | null;
+  createdAt: number;
+}
+
+export function normalizeLocalPart(input: string): string {
+  const l = input.trim().toLowerCase();
+  if (!/^[a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?$/.test(l) || l.includes("..")) throw new Error("Use a simple address like status or no-reply");
+  return l;
+}
+
+/** `"Acme Status" <status@acme.com>`, quoting the name safely. */
+export function fromHeader(name: string, address: string): string {
+  const clean = name.replace(/[\r\n"<>\\]/g, "").trim().slice(0, 80) || address;
+  return `"${clean}" <${address}>`;
+}
+
+/** The From header for subscriber mail, or null to use ours. */
+export function customFrom(p: { name: string; emailDomain?: PageEmailDomain | null }): string | null {
+  const d = p.emailDomain;
+  if (!d || d.state !== "verified") return null;
+  return fromHeader(d.fromName || p.name, `${d.localPart}@${d.domain}`);
 }

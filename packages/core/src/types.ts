@@ -108,6 +108,8 @@ export interface Page {
   customDomain?: string | null;
   /** Custom domain setup and status (see domains.ts). */
   domain?: import("./domains").PageDomain | null;
+  /** Custom email sending domain (see domains.ts). */
+  emailDomain?: import("./domains").PageEmailDomain | null;
   homepageUrl?: string;
   branding: Branding;
   createdAt: number;

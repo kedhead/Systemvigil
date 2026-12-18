@@ -124,6 +124,14 @@ gcloud projects add-iam-policy-binding systemvigil-61416 \
 on the worker and grants the worker the same role. Without it (local dev) a domain goes live as
 soon as its TXT record is found.
 
+## Custom email sending domains
+
+Pro pages can send subscriber emails from their own address. Settings registers the
+domain with Resend (`domains.create`) and shows its SPF/DKIM records; the worker asks Resend
+to re-check every 15 minutes until verified. Until then mail keeps coming from `EMAIL_FROM`.
+Each customer domain counts toward your Resend plan's domain limit, so pick a Resend plan
+that allows enough domains.
+
 ## Tests
 
 ```bash

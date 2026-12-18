@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { assertFeature, cssProblem, hasFeature, normalizeHostname, pageSettingsSchema } from "@systemvigil/core";
-import { changeSlug, checkCustomDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain } from "@systemvigil/db";
+import { assertFeature, cssProblem, hasFeature, normalizeHostname, normalizeLocalPart, pageSettingsSchema } from "@systemvigil/core";
+import { changeSlug, checkCustomDomain, checkEmailDomain, removeEmailDomain, setEmailDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
 import { attempt, audit, bool, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -99,4 +99,40 @@ export async function saveAppearance(_: ActionResult, fd: FormData): Promise<Act
     revalidatePath("/dashboard", "layout");
     return "Appearance saved";
   });
+}
+
+export async function saveEmailDomain(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    assertFeature(await getEntitlements(s.orgId), "customEmailDomain", "Sending from your own email domain");
+    const [local, domainPart] = str(fd, "address").split("@");
+    if (!local || !domainPart) throw new Error("Enter a full address, e.g. status@yourcompany.com");
+    const domain = normalizeHostname(domainPart);
+    const localPart = normalizeLocalPart(local);
+    const fromName = str(fd, "fromName").slice(0, 80) || null;
+    const d = await setEmailDomain(s.orgId, s.pageId, { domain, localPart, fromName });
+    await audit(s, "page.email_domain_added", { type: "page", id: s.pageId, name: `${localPart}@${domain}` });
+    revalidatePath("/dashboard/settings");
+    return d.state === "verified" ? `Emails now come from ${localPart}@${domain}.` : `Add the DNS records below for ${domain}, then press Check records.`;
+  });
+}
+
+export async function verifyEmailDomain(_: ActionResult, _fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const before = (await refs.page(s.orgId, s.pageId).get()).data()?.emailDomain?.state;
+    const d = await checkEmailDomain(s.orgId, s.pageId);
+    if (!d) throw new Error("No email domain set");
+    if (d.state === "verified" && before !== "verified") await audit(s, "page.email_domain_verified", { type: "page", id: s.pageId, name: d.domain });
+    revalidatePath("/dashboard/settings");
+    if (d.message && d.state !== "verified") throw new Error(d.message);
+    return d.state === "verified" ? `Verified. Subscriber emails now come from ${d.localPart}@${d.domain}.` : "Not verified yet. DNS changes can take a while; we keep checking.";
+  });
+}
+
+export async function disconnectEmailDomain() {
+  const s = await requireEditor();
+  const d = await removeEmailDomain(s.orgId, s.pageId);
+  if (d) await audit(s, "page.email_domain_removed", { type: "page", id: s.pageId, name: d });
+  revalidatePath("/dashboard/settings");
 }

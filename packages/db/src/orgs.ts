@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { activeHost, TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
+import { activeHost, customFrom, entitlementsFor, hasFeature, TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail } from "./email";
 import { enforceLimit } from "./plans";
@@ -157,7 +157,9 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
     cta: { label: "Confirm subscription", url },
     footer: "If you didn't ask for this, ignore this email.",
   });
-  await getMailer().send({ to: target, subject: `Confirm your ${page.name} status subscription`, html, text });
+  const org = (await refs.org(orgId).get()).data() as Org | undefined;
+  const from = hasFeature(entitlementsFor(org), "customEmailDomain") ? customFrom(page) ?? undefined : undefined;
+  await getMailer().send({ to: target, subject: `Confirm your ${page.name} status subscription`, html, text, from });
   return id;
 }
 

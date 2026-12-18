@@ -7,6 +7,8 @@ export interface EmailMessage {
   text: string;
   /** One-click (RFC 8058) unsubscribe endpoint; adds List-Unsubscribe headers. */
   oneClickUnsubscribeUrl?: string;
+  /** Override the From header (a customer's verified sending domain). */
+  from?: string;
 }
 
 export interface Mailer {
@@ -18,7 +20,7 @@ export class ConsoleMailer implements Mailer {
   static outbox: EmailMessage[] = [];
   async send(msg: EmailMessage) {
     ConsoleMailer.outbox.push(msg);
-    console.log(`[mail] to=${msg.to} subject="${msg.subject}"\n${msg.text}\n`);
+    console.log(`[mail] to=${msg.to}${msg.from ? ` from=${msg.from}` : ""} subject="${msg.subject}"\n${msg.text}\n`);
     return { id: `console-${ConsoleMailer.outbox.length}` };
   }
 }
@@ -30,7 +32,7 @@ export class ResendMailer implements Mailer {
   }
   async send(msg: EmailMessage) {
     const { data, error } = await this.client.emails.send({
-      from: this.from,
+      from: msg.from ?? this.from,
       to: msg.to,
       subject: msg.subject,
       html: msg.html,
