@@ -2,12 +2,12 @@ import { requireSession } from "@/lib/session";
 import { loadPage } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { CSS_HOOKS, DOMAIN_STATE_LABEL, MAX_CUSTOM_CSS, activeHost, cheapestPlanWith, hasFeature, isApex } from "@systemvigil/core";
+import { CSS_HOOKS, DOMAIN_STATE_LABEL, MAX_CUSTOM_CSS, activeHost, cheapestPlanWith, formatAccessList, hasFeature, isApex } from "@systemvigil/core";
 import { getEntitlements, publicPageUrl } from "@systemvigil/db";
 import { CopyField } from "@/components/copy-field";
 import { PlanNote } from "@/components/plan-note";
 import { ConfirmButton } from "@/components/action-form";
-import { checkDomain, connectDomain, disconnectDomain, disconnectEmailDomain, saveAppearance, saveEmailDomain, saveSettings, verifyEmailDomain } from "./actions";
+import { checkDomain, connectDomain, disconnectDomain, disconnectEmailDomain, saveAppearance, saveEmailDomain, savePrivacy, saveSettings, verifyEmailDomain } from "./actions";
 
 export const metadata = { title: "Page settings" };
 
@@ -61,6 +61,35 @@ export default async function Page() {
         </div>
         <SubmitButton>Save settings</SubmitButton>
       </ActionForm>
+
+      <section id="privacy" className="card mt-8 max-w-2xl space-y-4 p-6">
+        <div>
+          <h2 className="font-semibold">Who can see this page</h2>
+          <p className="text-sm text-slate-500">Make the page private for internal systems or key customers. Viewers sign in with a link we email them; your team members can always see it.</p>
+        </div>
+        {!hasFeature(plan, "privateMode") && !page.access?.private ? (
+          <PlanNote>Private pages are part of the {cheapestPlanWith("privateMode").name} plan.</PlanNote>
+        ) : (
+          <ActionForm action={savePrivacy} className="space-y-4">
+            <div className="space-y-2 text-sm text-slate-700">
+              <label className="flex items-start gap-2">
+                <input type="radio" name="private" value="false" defaultChecked={!page.access?.private} className="mt-1 accent-indigo-600" />
+                <span><span className="font-medium">Public</span> <span className="text-slate-500">Anyone with the link, plus feeds, badge and widget.</span></span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="private" value="true" defaultChecked={!!page.access?.private} className="mt-1 accent-indigo-600" />
+                <span><span className="font-medium">Private</span> <span className="text-slate-500">Only the people below and your team. Hidden from search engines; no feeds, badge, widget or public API.</span></span>
+              </label>
+            </div>
+            <div>
+              <label className="label" htmlFor="allow">Allowed viewers</label>
+              <textarea id="allow" name="allow" rows={5} spellCheck={false} className="input font-mono text-xs" defaultValue={formatAccessList(page.access ?? { emails: [], domains: [] })} placeholder={"acme.com\npartner@example.org"} />
+              <p className="hint">One per line. A domain (<code>acme.com</code>) lets everyone with an address there in; an address lets just that person in. Removing someone locks them out within 30 seconds.</p>
+            </div>
+            <SubmitButton>Save access</SubmitButton>
+          </ActionForm>
+        )}
+      </section>
 
       <section id="appearance" className="card mt-8 max-w-2xl space-y-4 p-6">
         <div>

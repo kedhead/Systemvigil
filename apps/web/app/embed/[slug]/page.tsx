@@ -14,7 +14,7 @@ export const metadata = { robots: { index: false } };
 export default async function Widget({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ theme?: string }> }) {
   const [{ slug }, { theme }] = await Promise.all([params, searchParams]);
   const res = await getSummaryBySlug(slug.toLowerCase());
-  if (!res) notFound();
+  if (!res || res.summary.page.private) notFound();
   const { summary } = res;
   const last = await lastPublicIncident(res.orgId, res.pageId);
   const uptimes = summary.components.map((c) => aggregateUptime(c.uptime)).filter((v): v is number => v !== null);

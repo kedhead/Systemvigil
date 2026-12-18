@@ -11,7 +11,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return {
     title: { absolute: `${summary.page.name} status` },
     description: `Live status, incidents and maintenance for ${summary.page.name}.`,
-    alternates: {
+    ...(summary.page.private ? { robots: { index: false, follow: false } } : {}),
+    alternates: summary.page.private ? undefined : {
       types: {
         "application/rss+xml": [{ url: `/s/${summary.page.slug}/feed.rss`, title: `${summary.page.name} status (RSS)` }],
         "application/atom+xml": [{ url: `/s/${summary.page.slug}/feed.atom`, title: `${summary.page.name} status (Atom)` }],
@@ -58,9 +59,13 @@ export default async function StatusLayout({ children, params }: { children: Rea
         <footer className="sv-footer mx-auto flex max-w-3xl items-center justify-between border-t border-slate-200 px-5 py-6 text-xs text-slate-500 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <Link href={`/s/${page.slug}/history`} className="hover:text-slate-900 dark:hover:text-white">Incident history</Link>
-            <a href={`/s/${page.slug}/feed.rss`} className="hover:text-slate-900 dark:hover:text-white">RSS</a>
-            <a href={`/s/${page.slug}/feed.atom`} className="hover:text-slate-900 dark:hover:text-white">Atom</a>
-            {calendar && <a href={`/s/${page.slug}/calendar.ics`} className="hover:text-slate-900 dark:hover:text-white">Maintenance calendar</a>}
+            {!page.private && (
+              <>
+                <a href={`/s/${page.slug}/feed.rss`} className="hover:text-slate-900 dark:hover:text-white">RSS</a>
+                <a href={`/s/${page.slug}/feed.atom`} className="hover:text-slate-900 dark:hover:text-white">Atom</a>
+                {calendar && <a href={`/s/${page.slug}/calendar.ics`} className="hover:text-slate-900 dark:hover:text-white">Maintenance calendar</a>}
+              </>
+            )}
           </div>
           {poweredBy && <a href={process.env.APP_URL ?? "/"} className="opacity-80 hover:opacity-100">Powered by <Logo className="text-xs" /></a>}
         </footer>

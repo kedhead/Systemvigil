@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { STATUS_LABELS, aggregateUptime } from "@systemvigil/core";
-import { getSummaryBySlug } from "@systemvigil/db";
+import { loadListed } from "@/lib/public";
 
 /** Public read-only status API. Cached at the CDN for 15s. */
 export async function GET(_: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const res = await getSummaryBySlug(slug.toLowerCase());
+  const res = await loadListed(slug);
   if (!res) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const s = res.summary;
   const body = {

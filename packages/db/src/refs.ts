@@ -31,6 +31,8 @@ export const refs = {
   usage: (orgId: string, month: string) => firestore().doc(`orgs/${orgId}/usage/${month}`),
   smsOptOut: (phone: string) => firestore().doc(`smsOptOuts/${phone}`),
   slug: (slug: string) => firestore().doc(`slugs/${slug}`),
+  serverSecret: (name: string) => firestore().doc(`serverSecrets/${name}`),
+  viewerLink: (orgId: string, pageId: string, hash: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}/viewerLinks/${hash}`),
   notifications: () => firestore().collection("notifications"),
 };
 

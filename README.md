@@ -160,6 +160,22 @@ Setup (Twilio):
 Without Twilio set, the "Text message" option is hidden. For local testing, `SMS_CONSOLE=1`
 prints texts to the console instead.
 
+## Private status pages
+
+Business pages can be private (Page settings → Who can see this page). Allowed viewers are
+whole email domains and single addresses; org members always get in (signed into the
+dashboard, or by emailed link). Viewers ask for a sign-in link on the page, press a button on
+the link's landing page (so mail scanners can't use it up), and stay signed in for 30 days with
+a signed, page-bound cookie. Access is rechecked on every request, so removing someone locks
+them out within 30 seconds.
+
+How it works: `apps/web/proxy.ts` checks private pages before anything renders and rewrites
+allowed requests to `/p/<slug>/…`, per-request copies of the `/s` pages that are never cached,
+adding a signed `x-sv-gate` header. `/s` pages refuse private content without that header, and
+`/p` can't be reached directly. Feeds, badge, widget and the public status API return 404 for
+private pages. Signing keys are made on first use in the `serverSecrets` collection (clients
+can't read it), so there's nothing to configure.
+
 ## Tests
 
 ```bash
