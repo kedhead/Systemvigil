@@ -7,7 +7,7 @@
   "types": "src/index.ts",
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "echo 'db: covered by e2e'",
+    "test": "vitest run",
     "seed": "tsx src/seed.ts",
     "stripe:setup": "tsx src/stripe-setup.ts"
   },
@@ -15,11 +15,14 @@
     "@systemvigil/core": "workspace:*",
     "firebase-admin": "^14.6.0",
     "resend": "^6.44.0",
+    "sanitize-html": "^2.19.0",
     "stripe": "^23.3.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/sanitize-html": "^2.16.2",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "4.1.12"
   }
 }

@@ -204,6 +204,18 @@ The SAML ACS / OIDC redirect URL shown to customers is `https://<authDomain>/__/
 (`<project>.firebaseapp.com`, or the app's own host when `AUTH_SAME_ORIGIN` is on). Locally the
 Auth emulator has tenants but no provider configs; its sign-in popup stands in for the IdP.
 
+## Custom HTML, head tags and JavaScript
+
+Business pages (Page settings → Custom HTML and code) can add:
+
+- **Header and footer HTML**, sanitized with `sanitize-html` to markup and safe inline styles
+  (no scripts, event handlers, frames, forms, relative or non-https URLs). Re-sanitized on every
+  render. Hooks: `.sv-custom-header`, `.sv-custom-footer`.
+- **Head tags**: `<meta name|property content>` (not `http-equiv`, robots, viewport or referrer) and
+  `<link rel="icon|apple-touch-icon|preconnect|dns-prefetch|…" href="https://…">`.
+- **JavaScript**, which runs **only on the page's own custom domain**. On our app host the
+  dashboard and every customer's page share an origin, so customer scripts never run there.
+
 ## Tests
 
 ```bash

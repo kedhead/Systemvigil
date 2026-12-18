@@ -7,7 +7,7 @@ import { getEntitlements, publicPageUrl } from "@systemvigil/db";
 import { CopyField } from "@/components/copy-field";
 import { PlanNote } from "@/components/plan-note";
 import { ConfirmButton } from "@/components/action-form";
-import { checkDomain, connectDomain, disconnectDomain, disconnectEmailDomain, saveAppearance, saveEmailDomain, savePrivacy, saveSettings, verifyEmailDomain } from "./actions";
+import { checkDomain, connectDomain, disconnectDomain, disconnectEmailDomain, saveAppearance, saveCustomCode, saveEmailDomain, savePrivacy, saveSettings, verifyEmailDomain } from "./actions";
 
 export const metadata = { title: "Page settings" };
 
@@ -115,6 +115,42 @@ export default async function Page() {
               </div>
             )}
             <SubmitButton>Save appearance</SubmitButton>
+          </ActionForm>
+        )}
+      </section>
+
+      <section id="custom-code" className="card mt-8 max-w-2xl space-y-4 p-6">
+        <div>
+          <h2 className="font-semibold">Custom HTML and code</h2>
+          <p className="text-sm text-slate-500">Add your own header and footer, site verification and icon tags, and scripts such as analytics or a chat widget.</p>
+        </div>
+        {!hasFeature(plan, "customHtml") && !hasFeature(plan, "customJs") && !hasFeature(plan, "customHeaders") ? (
+          <PlanNote>Custom HTML, head tags and JavaScript are part of the {cheapestPlanWith("customHtml").name} plan.</PlanNote>
+        ) : (
+          <ActionForm action={saveCustomCode} className="space-y-4">
+            <div>
+              <label className="label" htmlFor="customHeaderHtml">Header HTML <span className="font-normal text-slate-400">(above the page)</span></label>
+              <textarea id="customHeaderHtml" name="customHeaderHtml" rows={4} spellCheck={false} className="input font-mono text-xs" defaultValue={page.branding.customHeaderHtml ?? ""} placeholder={'<nav class="my-nav"><a href="https://yourcompany.com">Home</a> <a href="https://yourcompany.com/support">Support</a></nav>'} />
+            </div>
+            <div>
+              <label className="label" htmlFor="customFooterHtml">Footer HTML <span className="font-normal text-slate-400">(below the page)</span></label>
+              <textarea id="customFooterHtml" name="customFooterHtml" rows={4} spellCheck={false} className="input font-mono text-xs" defaultValue={page.branding.customFooterHtml ?? ""} placeholder={'<p>© Your Company · <a href="https://yourcompany.com/privacy">Privacy</a></p>'} />
+              <p className="hint">Markup and inline styles only. Scripts, event handlers, frames, forms and non-https links are removed. Style it with Custom CSS using <code>.sv-custom-header</code> and <code>.sv-custom-footer</code>.</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="customHeadTags">Head tags</label>
+              <textarea id="customHeadTags" name="customHeadTags" rows={3} spellCheck={false} className="input font-mono text-xs" defaultValue={page.branding.customHeadTags ?? ""} placeholder={'<meta name="google-site-verification" content="...">\n<link rel="icon" href="https://yourcompany.com/favicon.ico">'} />
+              <p className="hint">For site verification, Open Graph and icons: <code>&lt;meta name|property=… content=…&gt;</code> and <code>&lt;link rel=&quot;icon|apple-touch-icon|preconnect&quot; href=&quot;https://…&quot;&gt;</code>.</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="customJs">JavaScript</label>
+              <textarea id="customJs" name="customJs" rows={6} spellCheck={false} className="input font-mono text-xs" defaultValue={page.branding.customJs ?? ""} placeholder={"// e.g. your analytics snippet, without <script> tags\nwindow.dataLayer = window.dataLayer || [];"} disabled={!hasFeature(plan, "customJs")} />
+              <p className="hint">
+                {host ? <>Runs on <code>{host}</code> only.</> : <>Runs only on your custom domain, so connect one below first.</>} For security it never runs on our own address, where your
+                visitors and our dashboard share a site. Paste the code itself, without <code>&lt;script&gt;</code> tags; to load an external script, create the tag in code.
+              </p>
+            </div>
+            <SubmitButton>Save custom code</SubmitButton>
           </ActionForm>
         )}
       </section>

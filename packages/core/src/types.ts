@@ -100,6 +100,13 @@ export interface Branding {
   hidePoweredBy?: boolean;
   /** Custom CSS for the public page (Pro+), checked by cssProblem(). */
   customCss?: string | null;
+  /** Custom HTML above and below the page (Business), sanitized (see db custom-html.ts). */
+  customHeaderHtml?: string | null;
+  customFooterHtml?: string | null;
+  /** Extra <meta>/<link> tags for the page head (Business). */
+  customHeadTags?: string | null;
+  /** Custom JavaScript (Business). Runs only on the page's own custom domain. */
+  customJs?: string | null;
 }
 
 export interface Page {

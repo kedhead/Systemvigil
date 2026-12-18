@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { assertFeature, cssProblem, hasFeature, normalizeHostname, normalizeLocalPart, pageSettingsSchema, parseAccessList, type Page } from "@systemvigil/core";
-import { changeSlug, checkCustomDomain, checkEmailDomain, removeEmailDomain, setEmailDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain, setPageAccess } from "@systemvigil/db";
+import { changeSlug, checkCustomDomain, checkEmailDomain, removeEmailDomain, setEmailDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain, setPageAccess, customJsProblem, parseHeadTags, sanitizeCustomHtml } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
 import { attempt, audit, bool, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
@@ -152,5 +152,43 @@ export async function savePrivacy(_: ActionResult, fd: FormData): Promise<Action
     if (added.length || removed.length) await audit(s, "page.viewers_changed", { type: "page", id: s.pageId }, { added: added.slice(0, 50).join(", ") || null, removed: removed.slice(0, 50).join(", ") || null });
     revalidatePath("/dashboard", "layout");
     return on ? "Saved. Only the people you allowed can see the page now (it can take up to 30 seconds everywhere)." : "Saved. The page is public.";
+  });
+}
+
+/** Custom header/footer HTML, head tags and JavaScript (Business). */
+export async function saveCustomCode(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const plan = await getEntitlements(s.orgId);
+    const raw = (k: string) => String(fd.get(k) ?? "").replace(/\r\n/g, "\n").trim();
+    const [header, footer, head, js] = [raw("customHeaderHtml"), raw("customFooterHtml"), raw("customHeadTags"), raw("customJs")];
+    if (header || footer) assertFeature(plan, "customHtml", "Custom HTML");
+    if (head) assertFeature(plan, "customHeaders", "Custom head tags");
+    if (js) assertFeature(plan, "customJs", "Custom JavaScript");
+    const problem = js ? customJsProblem(js) : null;
+    if (problem) throw new Error(problem);
+    const h = sanitizeCustomHtml(header);
+    const f = sanitizeCustomHtml(footer);
+    const { tags, dropped } = parseHeadTags(head);
+    const ref = refs.page(s.orgId, s.pageId);
+    const before = ((await ref.get()).data() as Page | undefined)?.branding ?? ({} as Page["branding"]);
+    await ref.update({
+      "branding.customHeaderHtml": h || null,
+      "branding.customFooterHtml": f || null,
+      "branding.customHeadTags": head || null,
+      "branding.customJs": js || null,
+    });
+    const changed = [
+      (before.customHeaderHtml ?? "") !== h && "header HTML", (before.customFooterHtml ?? "") !== f && "footer HTML",
+      (before.customHeadTags ?? "") !== head && "head tags", (before.customJs ?? "") !== js && "JavaScript",
+    ].filter(Boolean).join(", ");
+    if (changed) await audit(s, "page.settings_changed", { type: "page", id: s.pageId }, { changed, jsLength: js.length });
+    await rebuildSummary(s.orgId, s.pageId);
+    revalidatePath("/dashboard", "layout");
+    const notes = [
+      (h !== header || f !== footer) && "We removed parts of your HTML that aren't allowed (scripts, event handlers, frames, forms or non-https links).",
+      dropped > 0 && `${dropped} head tag${dropped === 1 ? " wasn't" : "s weren't"} allowed and will be skipped (${tags.length} kept).`,
+    ].filter(Boolean);
+    return ["Custom code saved.", ...notes].join(" ");
   });
 }
