@@ -13,7 +13,8 @@
   "dependencies": {
     "@systemvigil/core": "workspace:*",
     "@systemvigil/db": "workspace:*",
-    "firebase-admin": "^14.6.0"
+    "firebase-admin": "^14.6.0",
+    "resend": "^6.44.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -114,6 +114,9 @@ importers:
       firebase-admin:
         specifier: ^14.6.0
         version: 14.6.0(@firebase/app-compat@0.5.24)(@firebase/app@0.16.8)
+      resend:
+        specifier: ^6.44.0
+        version: 6.44.0
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
