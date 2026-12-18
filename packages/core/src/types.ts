@@ -155,6 +155,8 @@ export interface AudienceRecord {
   /** Filled in after sending: names of the teams that were actually notified. */
   notifiedTeams?: string[];
   recipientCount?: number;
+  /** Text messages sent to SMS subscribers. */
+  texted?: number;
 }
 
 export interface IncidentUpdate {
@@ -213,7 +215,8 @@ export interface Maintenance {
 
 export interface Subscriber {
   id: string;
-  channel: "email";
+  channel: "email" | "sms";
+  /** Email address, or E.164 phone number for sms. */
   target: string;
   /** Empty (and no groupIds) = all components. */
   componentIds: string[];

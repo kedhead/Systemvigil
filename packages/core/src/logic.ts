@@ -255,8 +255,15 @@ export interface PushRecipient {
   teamName?: string;
 }
 
+export interface SmsRecipient {
+  phone: string;
+  subscriberId: string;
+}
+
 export interface RecipientPlan {
   emails: Recipient[];
+  /** SMS subscribers, one per number. */
+  sms: SmsRecipient[];
   /** One entry per user, personal rule first, then team. */
   push: PushRecipient[];
   /** Names of teams that matched (even if every address was already covered). */
@@ -316,13 +323,18 @@ export function planRecipients(input: {
   }
 
   // 3. Public subscribers.
+  const sms = new Map<string, SmsRecipient>();
   if (input.audience.subscribers && !input.internal) {
     for (const sub of input.subscribers) {
       if (!sub.confirmed) continue;
       if (!scopeMatches(sub, input.event.componentIds, input.groupOf)) continue;
+      if (sub.channel === "sms") {
+        if (!sms.has(sub.target)) sms.set(sub.target, { phone: sub.target, subscriberId: sub.id });
+        continue;
+      }
       add({ email: sub.target, kind: "subscriber", subscriberId: sub.id, subscriberToken: sub.token });
     }
   }
 
-  return { emails: [...byEmail.values()], push: [...push.values()], teamNames };
+  return { emails: [...byEmail.values()], sms: [...sms.values()], push: [...push.values()], teamNames };
 }

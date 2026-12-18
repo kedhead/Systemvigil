@@ -28,6 +28,8 @@ export const refs = {
   externalSources: () => firestore().collection("externalSources"),
   domain: (hostname: string) => firestore().doc(`domains/${hostname}`),
   emailDomain: (domain: string) => firestore().doc(`emailDomains/${domain}`),
+  usage: (orgId: string, month: string) => firestore().doc(`orgs/${orgId}/usage/${month}`),
+  smsOptOut: (phone: string) => firestore().doc(`smsOptOuts/${phone}`),
   slug: (slug: string) => firestore().doc(`slugs/${slug}`),
   notifications: () => firestore().collection("notifications"),
 };

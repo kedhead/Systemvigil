@@ -21,6 +21,7 @@ import {
   refs,
   runDomainChecks,
   runEmailDomainChecks,
+  billSmsOverage,
   runExternalSources,
   transitionMaintenance,
   withId,
@@ -186,7 +187,14 @@ export async function runRollups(now = Date.now()) {
     console.error("[worker] email domains", e);
     return null;
   });
-  return { components: updated, pages: pages.size, domains, emailDomains };
+  // Invoice last month's extra texts during the first days of the month (idempotent per org).
+  const smsBilling = new Date(now).getUTCDate() <= 3
+    ? await billSmsOverage(now).catch((e) => {
+        console.error("[worker] sms billing", e);
+        return null;
+      })
+    : null;
+  return { components: updated, pages: pages.size, domains, emailDomains, smsBilling };
 }
 
 export async function tick(now = Date.now()) {

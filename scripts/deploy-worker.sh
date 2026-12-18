@@ -18,6 +18,10 @@ if ! gcloud secrets describe worker-secret >/dev/null 2>&1; then
 fi
 SECRETS="WORKER_SECRET=worker-secret:latest"
 gcloud secrets describe resend-api-key >/dev/null 2>&1 && SECRETS="$SECRETS,RESEND_API_KEY=resend-api-key:latest"
+# Optional: each is added once its secret exists (README, Billing and Text messages).
+for pair in STRIPE_SECRET_KEY=stripe-secret-key TWILIO_ACCOUNT_SID=twilio-account-sid TWILIO_AUTH_TOKEN=twilio-auth-token TWILIO_MESSAGING_SERVICE_SID=twilio-messaging-service-sid; do
+  gcloud secrets describe "${pair#*=}" >/dev/null 2>&1 && SECRETS="$SECRETS,${pair%%=*}=${pair#*=}:latest"
+done
 
 gcloud run deploy systemvigil-worker \
   --image "$REGION-docker.pkg.dev/$PROJECT/systemvigil/worker:latest" \
