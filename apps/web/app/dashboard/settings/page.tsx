@@ -2,12 +2,12 @@ import { requireSession } from "@/lib/session";
 import { loadPage } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { DOMAIN_STATE_LABEL, activeHost, cheapestPlanWith, hasFeature, isApex } from "@systemvigil/core";
+import { CSS_HOOKS, DOMAIN_STATE_LABEL, MAX_CUSTOM_CSS, activeHost, cheapestPlanWith, hasFeature, isApex } from "@systemvigil/core";
 import { getEntitlements, publicPageUrl } from "@systemvigil/db";
 import { CopyField } from "@/components/copy-field";
 import { PlanNote } from "@/components/plan-note";
 import { ConfirmButton } from "@/components/action-form";
-import { checkDomain, connectDomain, disconnectDomain, saveSettings } from "./actions";
+import { checkDomain, connectDomain, disconnectDomain, saveAppearance, saveSettings } from "./actions";
 
 export const metadata = { title: "Page settings" };
 
@@ -61,6 +61,34 @@ export default async function Page() {
         </div>
         <SubmitButton>Save settings</SubmitButton>
       </ActionForm>
+
+      <section id="appearance" className="card mt-8 max-w-2xl space-y-4 p-6">
+        <div>
+          <h2 className="font-semibold">White-label and custom CSS</h2>
+          <p className="text-sm text-slate-500">Make the page fully yours: hide our name and restyle it to match your site.</p>
+        </div>
+        {!hasFeature(plan, "whiteLabel") && !hasFeature(plan, "customCss") ? (
+          <PlanNote>White-label and custom CSS are part of the {cheapestPlanWith("whiteLabel").name} plan.</PlanNote>
+        ) : (
+          <ActionForm action={saveAppearance} className="space-y-4">
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input type="checkbox" name="hidePoweredBy" defaultChecked={!!page.branding.hidePoweredBy} disabled={!hasFeature(plan, "whiteLabel")} className="mt-1 accent-indigo-600" />
+              <span>Hide &ldquo;Powered by System Vigil&rdquo; <span className="text-slate-500">on the status page and in subscriber emails</span></span>
+            </label>
+            {hasFeature(plan, "customCss") && (
+              <div>
+                <label className="label" htmlFor="customCss">Custom CSS</label>
+                <textarea id="customCss" name="customCss" rows={8} maxLength={MAX_CUSTOM_CSS} spellCheck={false} className="input font-mono text-xs" defaultValue={page.branding.customCss ?? ""} placeholder={".sv-header { border-bottom: 1px solid #e2e8f0; }\n.sv-subscribe { border-radius: 999px; }"} />
+                <p className="hint">
+                  Applies to your public page only. Handy hooks: {CSS_HOOKS.map(([sel, what], i) => <span key={sel}>{i ? ", " : ""}<code>{sel}</code> ({what})</span>)}. Use <code>.dark</code> ancestors for dark mode.
+                  No scripts, <code>@import</code> or non-https images.
+                </p>
+              </div>
+            )}
+            <SubmitButton>Save appearance</SubmitButton>
+          </ActionForm>
+        )}
+      </section>
 
       <section id="domain" className="card mt-8 max-w-2xl space-y-4 p-6">
         <div>

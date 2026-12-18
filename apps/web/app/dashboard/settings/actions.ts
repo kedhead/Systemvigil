@@ -1,9 +1,9 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { assertFeature, normalizeHostname, pageSettingsSchema } from "@systemvigil/core";
+import { assertFeature, cssProblem, hasFeature, normalizeHostname, pageSettingsSchema } from "@systemvigil/core";
 import { changeSlug, checkCustomDomain, getEntitlements, rebuildSummary, refs, removeCustomDomain, setCustomDomain } from "@systemvigil/db";
 import { requireEditor } from "@/lib/session";
-import { attempt, audit, str } from "@/lib/actions-util";
+import { attempt, audit, bool, str } from "@/lib/actions-util";
 import type { ActionResult } from "@/components/action-form";
 
 export async function saveSettings(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -22,7 +22,9 @@ export async function saveSettings(_: ActionResult, fd: FormData): Promise<Actio
     await refs.page(s.orgId, s.pageId).update({
       name: input.name,
       homepageUrl: input.homepageUrl || null,
-      branding: { logoUrl: input.logoUrl || null, brandColor: input.brandColor, theme: input.theme },
+      "branding.logoUrl": input.logoUrl || null,
+      "branding.brandColor": input.brandColor,
+      "branding.theme": input.theme,
     });
     const changed = [
       before?.name !== input.name && "title", before?.slug !== input.slug && "address",
@@ -70,4 +72,31 @@ export async function disconnectDomain() {
   if (host) await audit(s, "page.domain_removed", { type: "page", id: s.pageId, name: host });
   await rebuildSummary(s.orgId, s.pageId);
   revalidatePath("/dashboard", "layout");
+}
+
+/** White-label and custom CSS (Pro). */
+export async function saveAppearance(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return attempt(async () => {
+    const s = await requireEditor();
+    const plan = await getEntitlements(s.orgId);
+    const hide = bool(fd, "hidePoweredBy");
+    const css = String(fd.get("customCss") ?? "").replace(/\r\n/g, "\n").trim();
+    if (hide) assertFeature(plan, "whiteLabel", "Hiding \u201cPowered by\u201d");
+    if (css) {
+      assertFeature(plan, "customCss", "Custom CSS");
+      const problem = cssProblem(css);
+      if (problem) throw new Error(problem);
+    }
+    const ref = refs.page(s.orgId, s.pageId);
+    const before = (await ref.get()).data()?.branding ?? {};
+    await ref.update({
+      "branding.hidePoweredBy": hasFeature(plan, "whiteLabel") ? hide : !!before.hidePoweredBy,
+      "branding.customCss": css || null,
+    });
+    const changed = [!!before.hidePoweredBy !== hide && (hide ? "hid Powered by" : "showed Powered by"), (before.customCss ?? "") !== css && "custom CSS"].filter(Boolean).join(", ");
+    if (changed) await audit(s, "page.settings_changed", { type: "page", id: s.pageId }, { changed, cssLength: css.length });
+    await rebuildSummary(s.orgId, s.pageId);
+    revalidatePath("/dashboard", "layout");
+    return "Appearance saved";
+  });
 }
