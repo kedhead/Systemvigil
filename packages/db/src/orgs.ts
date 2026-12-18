@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
+import { activeHost, TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail } from "./email";
 import { enforceLimit } from "./plans";
 import { refs, withId } from "./refs";
 import { rebuildSummary } from "./summary";
+import { publicPageUrl } from "./feeds";
 
 export class SlugTakenError extends Error {
   constructor(slug: string) {
@@ -96,6 +97,9 @@ export async function changeSlug(orgId: string, pageId: string, newSlug: string)
     tx.delete(refs.slug(page.slug));
     tx.set(refs.slug(newSlug), { orgId, pageId });
     tx.update(pageRef, { slug: newSlug });
+    // A custom domain routes by slug, so keep its claim in step.
+    const host = (page as Page & { domain?: { hostname?: string } | null }).domain?.hostname;
+    if (host) tx.update(refs.domain(host), { slug: newSlug });
   });
 }
 
@@ -139,7 +143,7 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
     await existing.docs[0]!.ref.update({ pendingComponentIds: componentIds, pendingGroupIds: groupIds, token: t });
   }
   const page = withId<Page>(await refs.page(orgId, pageId).get());
-  const url = appUrl(`/s/${page.slug}/confirm?id=${id}&t=${t}`);
+  const url = publicPageUrl(page.slug, `/confirm?id=${id}&t=${t}`, activeHost(page));
   const { html, text } = renderEmail({
     brandColor: page.branding.brandColor,
     pageName: page.name,

@@ -3,15 +3,16 @@ import { appUrl } from "./email";
 import { INCIDENT_STATUS_LABEL } from "./incidents";
 import { refs, withId } from "./refs";
 
-export function publicPageUrl(slug: string, path = ""): string {
-  return appUrl(`/s/${slug}${path}`);
+/** Absolute public URL. On a live custom domain, paths sit at its root (the proxy maps them back). */
+export function publicPageUrl(slug: string, path = "", host?: string | null): string {
+  return host ? `https://${host}${path}` : appUrl(`/s/${slug}${path}`);
 }
 
 /**
  * Public incidents and maintenance for feeds, newest activity first.
  * Internal-only items never appear.
  */
-export async function loadFeedItems(orgId: string, pageId: string, slug: string, now = Date.now()): Promise<FeedItem[]> {
+export async function loadFeedItems(orgId: string, pageId: string, slug: string, now = Date.now(), host?: string | null): Promise<FeedItem[]> {
   const since = now - 90 * 86_400_000;
   const [inc, maint] = await Promise.all([
     refs.incidents(orgId, pageId).where("createdAt", ">=", since).orderBy("createdAt", "desc").limit(50).get(),
@@ -19,11 +20,11 @@ export async function loadFeedItems(orgId: string, pageId: string, slug: string,
   ]);
   const items: FeedItem[] = [
     ...inc.docs.map((d) => withId<Incident>(d)).filter((i) => !i.internal).map((i): FeedItem => ({
-      kind: "incident", id: i.id, title: i.title, url: publicPageUrl(slug, `/incidents/${i.id}`), at: i.createdAt, updatedAt: i.updatedAt, status: i.status,
+      kind: "incident", id: i.id, title: i.title, url: publicPageUrl(slug, `/incidents/${i.id}`, host), at: i.createdAt, updatedAt: i.updatedAt, status: i.status,
       updates: [...i.updates].sort((a, b) => b.createdAt - a.createdAt).map((u) => ({ at: u.createdAt, label: INCIDENT_STATUS_LABEL[u.status] ?? statusWord(u.status), message: u.message })),
     })),
     ...maint.docs.map((d) => withId<Maintenance>(d)).filter((m) => !m.internal).map((m): FeedItem => ({
-      kind: "maintenance", id: m.id, title: m.title, url: publicPageUrl(slug, `/maintenance/${m.id}`), at: m.scheduledStart, updatedAt: m.updatedAt, status: m.status,
+      kind: "maintenance", id: m.id, title: m.title, url: publicPageUrl(slug, `/maintenance/${m.id}`, host), at: m.scheduledStart, updatedAt: m.updatedAt, status: m.status,
       window: { start: m.scheduledStart, end: m.scheduledEnd },
       updates: [
         ...[...(m.updates ?? [])].sort((a, b) => b.createdAt - a.createdAt).map((u) => ({ at: u.createdAt, label: statusWord(u.status), message: u.message })),

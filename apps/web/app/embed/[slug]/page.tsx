@@ -26,7 +26,7 @@ export default async function Widget({ params, searchParams }: { params: Promise
     {/* Let the host page's background show around the rounded corners. */}
     <style>{"html,body{background:transparent!important}"}</style>
     <a
-      href={publicPageUrl(summary.page.slug)}
+      href={publicPageUrl(summary.page.slug, "", summary.page.host)}
       target="_blank"
       rel="noopener"
       className={`fixed inset-0 flex flex-col justify-between overflow-hidden rounded-xl border p-4 font-sans no-underline ${dark ? "border-slate-700 bg-slate-900 text-slate-100" : "border-slate-200 bg-white text-slate-900"}`}

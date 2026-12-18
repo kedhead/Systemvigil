@@ -1,4 +1,5 @@
 import {
+  activeHost,
   lastNDays,
   overallStatus,
   type Component,
@@ -32,7 +33,7 @@ export async function rebuildSummary(orgId: string, pageId: string, now = Date.n
 
   const maints = maintSnap.docs.map((d) => withId<Maintenance>(d)).filter((m) => !m.internal);
   const summary: PageSummary = {
-    page: { id: page.id, name: page.name, slug: page.slug, homepageUrl: page.homepageUrl, branding: page.branding },
+    page: { id: page.id, name: page.name, slug: page.slug, homepageUrl: page.homepageUrl, branding: page.branding, host: activeHost(page) },
     overall: overallStatus(comps.map((c) => c.status)),
     groups,
     locations: locSnap.docs.map((d) => withId<PageLocation>(d)),

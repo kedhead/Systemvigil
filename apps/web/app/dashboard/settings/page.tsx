@@ -2,18 +2,20 @@ import { requireSession } from "@/lib/session";
 import { loadPage } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { hasFeature } from "@systemvigil/core";
+import { DOMAIN_STATE_LABEL, activeHost, cheapestPlanWith, hasFeature, isApex } from "@systemvigil/core";
 import { getEntitlements, publicPageUrl } from "@systemvigil/db";
 import { CopyField } from "@/components/copy-field";
 import { PlanNote } from "@/components/plan-note";
-import { saveSettings } from "./actions";
+import { ConfirmButton } from "@/components/action-form";
+import { checkDomain, connectDomain, disconnectDomain, saveSettings } from "./actions";
 
 export const metadata = { title: "Page settings" };
 
 export default async function Page() {
   const s = await requireSession();
   const [page, plan] = await Promise.all([loadPage(s), getEntitlements(s.orgId)]);
-  const url = (p = "") => publicPageUrl(page.slug, p);
+  const host = activeHost(page);
+  const url = (p = "") => publicPageUrl(page.slug, p, host);
   const embed = (p: string) => url("").replace(`/s/${page.slug}`, `/embed/${page.slug}${p}`);
   const badgeUrl = url("/badge.svg");
   return (
@@ -30,7 +32,7 @@ export default async function Page() {
             <span className="pl-3 text-sm text-slate-400">/s/</span>
             <input id="slug" name="slug" className="w-full rounded-lg bg-transparent px-1 py-2 text-sm outline-none" defaultValue={page.slug} required />
           </div>
-          <p className="hint">Changing this breaks old links. Custom domains arrive in the MVP.</p>
+          <p className="hint">Changing this breaks old /s/ links.{host ? ` Your custom domain ${host} keeps working.` : ""}</p>
         </div>
         <div>
           <label className="label" htmlFor="homepageUrl">Your website</label>
@@ -59,6 +61,60 @@ export default async function Page() {
         </div>
         <SubmitButton>Save settings</SubmitButton>
       </ActionForm>
+
+      <section id="domain" className="card mt-8 max-w-2xl space-y-4 p-6">
+        <div>
+          <h2 className="font-semibold">Custom domain</h2>
+          <p className="text-sm text-slate-500">Serve this page at your own address, like status.yourcompany.com, with HTTPS set up for you.</p>
+        </div>
+        {!hasFeature(plan, "customDomain") ? (
+          <PlanNote>Custom domains are part of the {cheapestPlanWith("customDomain").name} plan.</PlanNote>
+        ) : !page.domain ? (
+          <ActionForm action={connectDomain} className="flex flex-wrap gap-2">
+            <input name="hostname" className="input max-w-sm" placeholder="status.yourcompany.com" aria-label="Domain" required />
+            <SubmitButton>Connect domain</SubmitButton>
+          </ActionForm>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono text-sm">{page.domain.hostname}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${page.domain.state === "active" ? "bg-emerald-100 text-emerald-800" : page.domain.state === "error" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{DOMAIN_STATE_LABEL[page.domain.state]}</span>
+              {page.domain.state === "active" && <a href={`https://${page.domain.hostname}`} target="_blank" rel="noreferrer" className="text-sm text-indigo-600 hover:underline">Open ↗</a>}
+            </div>
+            {page.domain.state !== "active" && (
+              <>
+                <p className="text-sm text-slate-600">Add {page.domain.records.filter((r) => !r.ok).length === 1 ? "this record" : "these records"} at your DNS provider (where you bought the domain, or Cloudflare, Route 53 and so on):</p>
+                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500"><tr><th className="px-3 py-2">Type</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Value</th><th className="px-3 py-2">Status</th></tr></thead>
+                    <tbody className="divide-y divide-slate-100 font-mono">
+                      {page.domain.records.map((r) => (
+                        <tr key={`${r.type}${r.name}${r.value}`}>
+                          <td className="px-3 py-2">{r.type}</td>
+                          <td className="break-all px-3 py-2">{r.name}</td>
+                          <td className="break-all px-3 py-2">{r.value}</td>
+                          <td className="px-3 py-2 font-sans">{r.ok ? <span className="text-emerald-700">Found</span> : <span className="text-amber-700">Missing</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="hint">
+                  Some DNS hosts add your domain to the name for you: if so, enter only the part before it (e.g. <code>_systemvigil.status</code>).
+                  {isApex(page.domain.hostname) ? " A bare domain like yourcompany.com works, but a subdomain such as status.yourcompany.com is easier to set up." : ""}
+                  {" "}We check by ourselves every few minutes.
+                </p>
+              </>
+            )}
+            {page.domain.message && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{page.domain.message}</p>}
+            <div className="flex flex-wrap items-start gap-2">
+              <ActionForm action={checkDomain}><SubmitButton className="btn-secondary" pendingText="Checking…">Check DNS</SubmitButton></ActionForm>
+              <form action={disconnectDomain}><ConfirmButton className="btn-danger" message={`Disconnect ${page.domain.hostname}? It stops serving your page right away.`}>Disconnect</ConfirmButton></form>
+            </div>
+            {page.domain.checkedAt && <p className="text-xs text-slate-400">Last checked {new Date(page.domain.checkedAt).toUTCString()}</p>}
+          </div>
+        )}
+      </section>
 
       <section id="embeds" className="card mt-8 max-w-2xl space-y-6 p-6">
         <div>
