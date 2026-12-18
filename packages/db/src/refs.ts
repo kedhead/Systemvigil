@@ -33,6 +33,7 @@ export const refs = {
   slug: (slug: string) => firestore().doc(`slugs/${slug}`),
   ssoTenant: (tenantId: string) => firestore().doc(`ssoTenants/${tenantId}`),
   ssoDomain: (domain: string) => firestore().doc(`ssoDomains/${domain}`),
+  consentLog: (orgId: string) => firestore().collection(`orgs/${orgId}/consentLog`),
   serverSecret: (name: string) => firestore().doc(`serverSecrets/${name}`),
   viewerLink: (orgId: string, pageId: string, hash: string) => firestore().doc(`orgs/${orgId}/pages/${pageId}/viewerLinks/${hash}`),
   notifications: () => firestore().collection("notifications"),

@@ -7,9 +7,12 @@
 import { randomBytes } from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
 import {
+  entitlementsFor,
+  hasFeature,
   ownershipRecord,
   txtMatches,
   type DnsRecord,
+  type Org,
   type Page,
   type PageDomain,
 } from "@systemvigil/core";
@@ -248,17 +251,32 @@ export async function runDomainChecks(now = Date.now()) {
 
 // ---------- Routing ----------
 
-const cache = new Map<string, { slug: string | null; at: number }>();
+export interface DomainRoute {
+  slug: string;
+  /** false when the org's plan no longer includes custom domains: visitors are sent to the app address. */
+  live: boolean;
+}
+
+const cache = new Map<string, { route: DomainRoute | null; at: number }>();
 const TTL_MS = 60_000;
 
-/** Slug for an active custom domain, or null. Cached for a minute per instance. */
-export async function slugForDomain(hostname: string, now = Date.now()): Promise<string | null> {
+/** Where an active custom domain points, or null. Cached for a minute per instance. */
+export async function domainRoute(hostname: string, now = Date.now()): Promise<DomainRoute | null> {
   const hit = cache.get(hostname);
-  if (hit && now - hit.at < TTL_MS) return hit.slug;
+  if (hit && now - hit.at < TTL_MS) return hit.route;
   const snap = await refs.domain(hostname).get();
   const claim = snap.data() as DomainClaim | undefined;
-  const slug = claim?.active ? claim.slug : null;
+  let route: DomainRoute | null = null;
+  if (claim?.active) {
+    const org = (await refs.org(claim.orgId).get()).data() as Org | undefined;
+    route = { slug: claim.slug, live: hasFeature(entitlementsFor(org, now), "customDomain") };
+  }
   if (cache.size > 5000) cache.clear();
-  cache.set(hostname, { slug, at: now });
-  return slug;
+  cache.set(hostname, { route, at: now });
+  return route;
+}
+
+/** Slug for an active custom domain, or null. */
+export async function slugForDomain(hostname: string, now = Date.now()): Promise<string | null> {
+  return (await domainRoute(hostname, now))?.slug ?? null;
 }

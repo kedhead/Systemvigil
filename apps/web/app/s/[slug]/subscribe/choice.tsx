@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { EMAIL_CONSENT_WORDING, SMS_CONSENT_WORDING } from "@systemvigil/core";
 import { confirmSms, subscribe, subscribeSms, type SmsStep } from "../actions";
 
 const input = "input dark:border-slate-700 dark:bg-slate-950";
@@ -39,6 +40,8 @@ export function SubscribeChoice({ slug, pageName, canText, scope }: { slug: stri
             <input id="email" name="email" type="email" required className={input} placeholder="you@company.com" />
           </div>
           {scope}
+          {/* The consent record stores this exact sentence. */}
+          <p className="text-xs text-slate-500">{EMAIL_CONSENT_WORDING(pageName)}</p>
           <SubmitButton className="btn w-full bg-brand text-white hover:opacity-90" pendingText="Subscribing…">Subscribe</SubmitButton>
         </ActionForm>
       ) : (
@@ -84,7 +87,7 @@ function SmsForm({ slug, pageName, scope }: { slug: string; pageName: string; sc
       {scope}
       <label className="flex items-start gap-2 text-xs text-slate-500">
         <input type="checkbox" name="consent" required className="mt-0.5" style={{ accentColor: "var(--brand)" }} />
-        <span>I agree to receive status alert texts from {pageName}. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.</span>
+        <span>{SMS_CONSENT_WORDING(pageName)}</span>
       </label>
       {start?.error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{start.error}</p>}
       <SubmitButton className="btn w-full bg-brand text-white hover:opacity-90" pendingText="Sending code…">Text me a code</SubmitButton>

@@ -3,8 +3,8 @@ import { loadComponents, loadLocations, loadMonitors } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, ConfirmButton, SubmitButton } from "@/components/action-form";
 import { timeAgo } from "@/components/status";
-import { getEntitlements } from "@systemvigil/db";
-import { fmtSeconds, formatLimit } from "@systemvigil/core";
+import { getEntitlements, monitorsWithinPlan } from "@systemvigil/db";
+import { effectiveIntervalSeconds, fmtSeconds, formatLimit } from "@systemvigil/core";
 import { PlanNote } from "@/components/plan-note";
 import { addMonitor, checkNow, deleteMonitor, toggleMonitor } from "./actions";
 
@@ -27,7 +27,7 @@ function Hidden({ id, extra }: { id: string; extra?: Record<string, string> }) {
 
 export default async function Page() {
   const s = await requireSession();
-  const [monitors, { components }, plan, locations] = await Promise.all([loadMonitors(s), loadComponents(s), getEntitlements(s.orgId), loadLocations(s)]);
+  const [monitors, { components }, plan, locations, runnable] = await Promise.all([loadMonitors(s), loadComponents(s), getEntitlements(s.orgId), loadLocations(s), monitorsWithinPlan(s.orgId)]);
   const max = plan.limits.monitors;
   const full = monitors.length >= max;
   const intervals = [30, 60, 300, 900];
@@ -46,9 +46,10 @@ export default async function Page() {
                 <li key={m.id} className="px-5 py-4">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase ${m.enabled ? STATE[m.state] : STATE.unknown}`}>{m.enabled ? m.state : "paused"}</span>
+                    {m.enabled && !runnable.has(m.id) && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800" title="Over your plan's uptime check limit. The oldest checks keep running.">Paused: over plan limit</span>}
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{m.name}</div>
-                      <div className="truncate text-xs text-slate-500">{m.method} {m.url} · every {m.intervalSeconds}s · {compName.get(m.componentId) ?? "?"}{m.locationId ? ` in ${locations.find((l) => l.id === m.locationId)?.name ?? "a deleted location"}` : ""}</div>
+                      <div className="truncate text-xs text-slate-500">{m.method} {m.url} · every {m.intervalSeconds}s{effectiveIntervalSeconds(plan, m.intervalSeconds) > m.intervalSeconds ? ` (runs every ${effectiveIntervalSeconds(plan, m.intervalSeconds)}s on ${plan.name})` : ""} · {compName.get(m.componentId) ?? "?"}{m.locationId ? ` in ${locations.find((l) => l.id === m.locationId)?.name ?? "a deleted location"}` : ""}</div>
                     </div>
                     <div className="text-right text-xs text-slate-500">
                       {m.lastCheckedAt ? <>Checked {timeAgo(m.lastCheckedAt)}{m.lastLatencyMs != null && <> · {m.lastLatencyMs} ms</>}</> : "Waiting for first check"}

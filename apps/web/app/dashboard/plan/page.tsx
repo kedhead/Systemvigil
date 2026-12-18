@@ -12,8 +12,9 @@ import {
   type LimitKey,
   YEARLY_MONTHS,
   type Org,
+  planGaps,
 } from "@systemvigil/core";
-import { billingEnabled, getEntitlements, getUsage, refs, smsSentThisMonth } from "@systemvigil/db";
+import { billingEnabled, getEntitlements, getPlanState, getUsage, refs, smsSentThisMonth } from "@systemvigil/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { openPortal, startCheckout } from "./actions";
 import { requireSession } from "@/lib/session";
@@ -48,7 +49,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ i
   const s = await requireSession();
   const sp = await searchParams;
   const yearly = sp.interval === "year";
-  const [plan, usage, orgSnap, texts] = await Promise.all([getEntitlements(s.orgId), getUsage(s.orgId), refs.org(s.orgId).get(), smsSentThisMonth(s.orgId)]);
+  const [plan, usage, orgSnap, texts, state] = await Promise.all([getEntitlements(s.orgId), getUsage(s.orgId), refs.org(s.orgId).get(), smsSentThisMonth(s.orgId), getPlanState(s.orgId)]);
+  const gaps = planGaps(plan, state);
   const org = orgSnap.data() as Org;
   const billing = billingEnabled();
   const owner = s.role === "owner";
@@ -110,6 +112,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ i
         )}
         <p className="hint mt-4">Uptime checks can run as often as every {fmtSeconds(plan.minCheckIntervalSeconds)}. Subscribers count once they confirm. Pending invitations take a seat until they expire.</p>
       </section>
+
+      {gaps.length > 0 && (
+        <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
+          <h2 className="font-semibold">Not covered by your {plan.name} plan</h2>
+          <p className="mt-1 text-sm text-amber-900">You set these up on a bigger plan. Nothing was deleted: upgrade and they work again right away.</p>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
+            {gaps.map((g) => <li key={g.key}>{g.text}</li>)}
+          </ul>
+        </section>
+      )}
 
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-semibold">Plans</h2>

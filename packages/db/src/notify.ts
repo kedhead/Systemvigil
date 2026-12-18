@@ -156,6 +156,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
 
   const ent = entitlementsFor(orgSnap.data() as Org | undefined, now);
   const subscriberFrom = hasFeature(ent, "customEmailDomain") ? customFrom(page) ?? undefined : undefined;
+  const mailingAddress = (orgSnap.data() as Org | undefined)?.mailingAddress ?? "";
   const poweredBy = page.branding.hidePoweredBy && hasFeature(ent, "whiteLabel") ? "" : " Powered by System Vigil.";
   const toMessage = (r: Recipient): EmailMessage => {
     if (r.kind === "subscriber") {
@@ -168,7 +169,7 @@ export async function notify(orgId: string, pageId: string, event: NotifyEvent, 
         bodyHtml, bodyText, attachments: files,
         paragraphs: [...lead, affectedLine].filter(Boolean),
         cta: { label: "View status page", url: publicUrl },
-        footer: `You're subscribed to ${page.name} status updates.${poweredBy}`,
+        footer: `You're subscribed to ${page.name} status updates.${poweredBy}${mailingAddress ? ` ${mailingAddress}` : ""}`,
         unsubscribeUrl,
       });
       const oneClickUnsubscribeUrl = pub(`/unsubscribe/one-click?id=${r.subscriberId}&t=${r.subscriberToken}`);

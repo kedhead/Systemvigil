@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { activeHost, customFrom, entitlementsFor, hasFeature, TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
+import { EMAIL_CONSENT_WORDING, activeHost, customFrom, entitlementsFor, hasFeature, TRIAL_DAYS, TRIAL_PLAN, type AlertRule, type Component, type Org, type Page, type Subscriber } from "@systemvigil/core";
 import { firestore } from "./admin";
 import { appUrl, getMailer, renderEmail } from "./email";
 import { enforceLimit } from "./plans";
+import { consentRecord, logConsent } from "./compliance";
 import { refs, withId } from "./refs";
 import { rebuildSummary } from "./summary";
 import { publicPageUrl } from "./feeds";
@@ -124,8 +125,18 @@ export async function enforceSubscriberRoom(orgId: string, now: number) {
 const token = () => randomBytes(24).toString("hex");
 
 /** Double opt-in: preferences only take effect once the email link is clicked. */
-export async function requestSubscription(orgId: string, pageId: string, email: string, componentIds: string[], now = Date.now(), groupIds: string[] = []) {
+export interface ConsentContext {
+  ip?: string | null;
+  userAgent?: string | null;
+  /** Team member who imported the address. */
+  by?: string | null;
+  imported?: boolean;
+}
+
+export async function requestSubscription(orgId: string, pageId: string, email: string, componentIds: string[], now = Date.now(), groupIds: string[] = [], ctx: ConsentContext = {}) {
   const target = email.trim().toLowerCase();
+  const pageName = ((await refs.page(orgId, pageId).get()).data() as Page | undefined)?.name ?? "this service";
+  const consent = consentRecord({ method: ctx.imported ? "import_confirmed" : "web_form", wording: EMAIL_CONSENT_WORDING(pageName), ip: ctx.ip, userAgent: ctx.userAgent, by: ctx.by }, now);
   const col = refs.subscribers(orgId, pageId);
   const existing = await col.where("target", "==", target).limit(1).get();
   // People already subscribed can always change their choices.
@@ -136,13 +147,16 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
     const ref = col.doc();
     id = ref.id;
     await ref.set({
-      channel: "email", target, componentIds: [], groupIds: [], pendingComponentIds: componentIds, pendingGroupIds: groupIds, confirmed: false, token: t, createdAt: now, confirmedAt: null,
+      channel: "email", target, componentIds: [], groupIds: [], pendingComponentIds: componentIds, pendingGroupIds: groupIds, confirmed: false, token: t, createdAt: now, confirmedAt: null, consent,
     });
   } else {
     id = existing.docs[0]!.id;
-    await existing.docs[0]!.ref.update({ pendingComponentIds: componentIds, pendingGroupIds: groupIds, token: t });
+    // Someone already confirmed keeps their original consent record.
+    const was = existing.docs[0]!.data() as Subscriber;
+    await existing.docs[0]!.ref.update({ pendingComponentIds: componentIds, pendingGroupIds: groupIds, token: t, ...(was.confirmed ? {} : { consent }) });
   }
   const page = withId<Page>(await refs.page(orgId, pageId).get());
+  const org = (await refs.org(orgId).get()).data() as Org | undefined;
   const url = publicPageUrl(page.slug, `/confirm?id=${id}&t=${t}`, activeHost(page));
   const { html, text } = renderEmail({
     brandColor: page.branding.brandColor,
@@ -155,15 +169,14 @@ export async function requestSubscription(orgId: string, pageId: string, email: 
         : "You'll get updates for all components.",
     ],
     cta: { label: "Confirm subscription", url },
-    footer: "If you didn't ask for this, ignore this email.",
+    footer: `If you didn't ask for this, ignore this email.${org?.mailingAddress ? ` ${org.mailingAddress}` : ""}`,
   });
-  const org = (await refs.org(orgId).get()).data() as Org | undefined;
   const from = hasFeature(entitlementsFor(org), "customEmailDomain") ? customFrom(page) ?? undefined : undefined;
   await getMailer().send({ to: target, subject: `Confirm your ${page.name} status subscription`, html, text, from });
   return id;
 }
 
-export async function confirmSubscription(orgId: string, pageId: string, id: string, t: string, now = Date.now()) {
+export async function confirmSubscription(orgId: string, pageId: string, id: string, t: string, now = Date.now(), ip: string | null = null) {
   const ref = refs.subscribers(orgId, pageId).doc(id);
   const snap = await ref.get();
   const sub = snap.data() as (Subscriber & { pendingComponentIds?: string[] | null; pendingGroupIds?: string[] | null }) | undefined;
@@ -173,15 +186,19 @@ export async function confirmSubscription(orgId: string, pageId: string, id: str
     confirmed: true, confirmedAt: now,
     componentIds: sub.pendingComponentIds ?? sub.componentIds, groupIds: sub.pendingGroupIds ?? sub.groupIds ?? [],
     pendingComponentIds: null, pendingGroupIds: null,
+    ...(sub.confirmed ? {} : { "consent.confirmedAt": now, "consent.confirmIp": ip }),
   });
+  if (!sub.confirmed) await logConsent(orgId, { at: now, action: "confirmed", channel: "email", pageId, target: sub.target, method: sub.consent?.method ?? null });
   return true;
 }
 
 export async function unsubscribe(orgId: string, pageId: string, id: string, t: string) {
   const ref = refs.subscribers(orgId, pageId).doc(id);
   const snap = await ref.get();
-  if (!snap.exists || (snap.data() as Subscriber).token !== t) return false;
+  const sub = snap.data() as Subscriber | undefined;
+  if (!sub || sub.token !== t) return false;
   await ref.delete();
+  await logConsent(orgId, { at: Date.now(), action: "unsubscribed", channel: sub.channel, pageId, target: sub.target });
   return true;
 }
 
@@ -197,6 +214,7 @@ export async function importSubscribers(
   scope: { componentIds: string[]; groupIds: string[] },
   skipConfirmation: boolean,
   now = Date.now(),
+  by: string | null = null,
 ) {
   const col = refs.subscribers(orgId, pageId);
   let added = 0;
@@ -204,7 +222,7 @@ export async function importSubscribers(
   if (!skipConfirmation) {
     // Owner-facing plan message up front; each confirmation is checked again on click.
     await enforceLimit(orgId, "subscribers", 1, now);
-    for (const email of emails) await requestSubscription(orgId, pageId, email, scope.componentIds, now, scope.groupIds);
+    for (const email of emails) await requestSubscription(orgId, pageId, email, scope.componentIds, now, scope.groupIds, { imported: true, by });
     return { added: emails.length, updated: 0, confirmationSent: true };
   }
   // Firestore "in" queries take 30 values at a time.
@@ -227,11 +245,15 @@ export async function importSubscribers(
         batch.update(col.doc(id), { ...scope, confirmed: true, confirmedAt: now, pendingComponentIds: null, pendingGroupIds: null });
         updated++;
       } else {
-        batch.set(col.doc(), { channel: "email", target: email, ...scope, confirmed: true, token: token(), createdAt: now, confirmedAt: now, importedAt: now });
+        batch.set(col.doc(), {
+          channel: "email", target: email, ...scope, confirmed: true, token: token(), createdAt: now, confirmedAt: now, importedAt: now,
+          consent: { ...consentRecord({ method: "import_vouched", wording: "Imported by the team, which confirmed these people agreed to status updates.", by }, now), confirmedAt: now },
+        });
         added++;
       }
     }
     await batch.commit();
   }
+  for (const email of emails) await logConsent(orgId, { at: now, action: "imported", channel: "email", pageId, target: email, method: "import_vouched", by });
   return { added, updated, confirmationSent: false };
 }

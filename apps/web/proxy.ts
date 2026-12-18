@@ -6,7 +6,8 @@ import {
   privateGate,
   readViewer,
   sessionIsMember,
-  slugForDomain,
+  appUrl,
+  domainRoute,
   viewerAllowed,
   viewerCookieName,
 } from "@systemvigil/db";
@@ -100,10 +101,17 @@ export async function proxy(req: NextRequest) {
   if (root && host === root) return own ? serve(req, own[1]!, own[2] ?? "", false) : NextResponse.next();
 
   // Anything else is a candidate custom domain.
-  const slug = await slugForDomain(host).catch((e) => {
+  const route = await domainRoute(host).catch((e) => {
     console.error("[proxy] domain lookup", host, e);
     return null;
   });
+  // The plan no longer includes custom domains: send visitors to the page's app address.
+  if (route && !route.live) {
+    const rest = own ? (own[1]!.toLowerCase() === route.slug ? own[2] ?? "" : null) : tail;
+    if (rest === null) return new NextResponse("Not found", { status: 404 });
+    return NextResponse.redirect(appUrl(`/s/${route.slug}${rest}${req.nextUrl.search}`), 302);
+  }
+  const slug = route?.slug;
   if (slug) {
     // The page's own /s/<slug>/… links work as they are; other pages don't show under this domain.
     if (own) return own[1]!.toLowerCase() === slug ? serve(req, own[1]!, own[2] ?? "", false) : new NextResponse("Not found", { status: 404 });

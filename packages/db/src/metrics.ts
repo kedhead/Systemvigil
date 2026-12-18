@@ -1,6 +1,6 @@
 import { addPoints, emptySeries, type Metric, type MetricInput, type PublicMetric } from "@systemvigil/core";
 import { firestore } from "./admin";
-import { enforceLimit } from "./plans";
+import { enforceLimit, getEntitlements, shownMetrics } from "./plans";
 import { refs, withId } from "./refs";
 
 export async function listMetrics(orgId: string, pageId: string): Promise<Metric[]> {
@@ -10,8 +10,9 @@ export async function listMetrics(orgId: string, pageId: string): Promise<Metric
 
 /** Visible metrics for the status page, with only what the page needs. */
 export async function publicMetrics(orgId: string, pageId: string): Promise<PublicMetric[]> {
-  return (await listMetrics(orgId, pageId))
-    .filter((m) => m.visible)
+  const [metrics, shown] = await Promise.all([listMetrics(orgId, pageId), metricsWithinPlan(orgId)]);
+  return metrics
+    .filter((m) => m.visible && shown.has(m.id))
     .map((m) => ({ id: m.id, name: m.name, suffix: m.suffix, decimals: m.decimals, series: m.series ?? emptySeries() }));
 }
 
@@ -97,4 +98,11 @@ export async function recordMetricPoints(orgId: string, id: string, points: Arra
       updatedAt: now,
     });
   });
+}
+
+/** Metric ids the org's plan covers (the oldest first, after a downgrade). */
+export async function metricsWithinPlan(orgId: string): Promise<Set<string>> {
+  const e = await getEntitlements(orgId);
+  const all = await refs.metrics(orgId).select("createdAt").get();
+  return shownMetrics(e, all.docs.map((d) => ({ id: d.id, createdAt: (d.data().createdAt as number) ?? 0 })));
 }

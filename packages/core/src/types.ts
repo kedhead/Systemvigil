@@ -75,6 +75,8 @@ export interface Org {
   billingInterval?: "month" | "year" | null;
   cancelAtPeriodEnd?: boolean;
   currentPeriodEnd?: number | null;
+  /** Postal address shown in subscriber email footers (CAN-SPAM). */
+  mailingAddress?: string | null;
   /** Single sign-on (see sso.ts). */
   sso?: import("./sso").OrgSso | null;
   defaultPageId: string;
@@ -237,6 +239,8 @@ export interface Subscriber {
   token: string;
   createdAt: number;
   confirmedAt?: number | null;
+  /** How and when they agreed (see compliance.ts). Missing on older records. */
+  consent?: import("./compliance").Consent | null;
 }
 
 export interface Monitor {
@@ -270,6 +274,8 @@ export interface Monitor {
   /** Metric fed by this check's response time, if any. */
   metricId?: string | null;
   nextRunAt: number;
+  /** Set by the worker: over the plan's uptime-check limit, so not running. */
+  planPaused?: boolean;
   createdAt: number;
 }
 

@@ -17,3 +17,5 @@ export * from "./custom-css";
 export * from "./sms";
 export * from "./access";
 export * from "./sso";
+export * from "./compliance";
+export * from "./downgrade";
